@@ -1,6 +1,8 @@
-import { projectUrl, publishableKey } from './config.js';
+import * as config from './config.js';
 
 const el = (id) => document.getElementById(id);
+const { projectUrl, publishableKey, emailViewEnabled = false } = config;
+el('direct-reader').hidden = !emailViewEnabled;
 let session = null;
 const sessionKey = 'lv2-session:' + projectUrl;
 const pageSize = 30;
@@ -9,6 +11,7 @@ let snapshotVersion;
 let pageIndex = 0;
 let activeRole;
 let checkingAccess = false;
+let review;
 
 el('shortcut').onclick = () => {
     const page = new URL(window.location.href);
@@ -66,6 +69,9 @@ async function request(path, data, token) {
 }
 
 function rpc(name, data = {}, token = session) {
+    if (token && typeof token === 'object' && (name === 'read' || name === 'status')) {
+        return request('/rest/v1/rpc/lv2_email_view', { address: token.email, status_only: name === 'status' });
+    }
     return request('/rest/v1/rpc/lv2_' + name, data, token);
 }
 
@@ -84,6 +90,7 @@ function clear(message, forget = true) {
     notices = [];
     snapshotVersion = undefined;
     activeRole = undefined;
+    el('review-dialog').close();
     pageIndex = 0;
     updateFilters();
     renderNotices();
@@ -103,14 +110,20 @@ async function readMembers(token) {
         row.append(email + ' ', button);
         return row;
     }));
+    return members;
 }
 
 async function changeReader(address, enabled) {
     const token = session;
     try {
         await rpc('set_reader', { address, enabled }, token);
-        await readMembers(token);
-        if (token === session) el('status').textContent = enabled ? '허용 목록을 갱신했습니다.' : '접속권을 회수했습니다.';
+        const members = await readMembers(token);
+        if (token !== session) return;
+        if (enabled && !members.some(({ email }) => email === address.trim().toLowerCase())) {
+            el('status').textContent = '일반 사용자 목록에 추가되지 않았습니다. 마스터로 이미 등록된 이메일인지 확인하세요.';
+        } else {
+            el('status').textContent = enabled ? '일반 사용자 목록에 등록했습니다.' : '접속권을 회수했습니다.';
+        }
     } catch {
         if (token === session) el('status').textContent = '권한 또는 일반 사용자 정원(17명)을 확인하세요.';
     }
@@ -154,6 +167,13 @@ function renderNotices() {
             link.rel = 'noopener noreferrer';
             row.append(' ', link);
         }
+        if (activeRole === 'master' && notice.id) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = '영업 검토';
+            button.onclick = () => openReview(notice);
+            row.append(' ', button);
+        }
         return row;
     }));
 }
@@ -163,6 +183,8 @@ async function load() {
     const { role, snapshot } = await rpc('read', {}, token);
     if (token !== session) return;
     const version = snapshot?.updated_at ?? null;
+    const roleChanged = role !== activeRole;
+    activeRole = role;
     if (version !== snapshotVersion) {
         snapshotVersion = version;
         notices = snapshot?.notices || [];
@@ -171,14 +193,74 @@ async function load() {
             : '반영된 공고가 없습니다.';
         updateFilters();
         renderNotices();
+    } else if (roleChanged) {
+        renderNotices();
     }
     el('management').hidden = role !== 'master';
     if (role === 'master') await readMembers(token);
     if (token !== session) return;
-    activeRole = role;
     el('login').hidden = true;
     el('dashboard').hidden = false;
 }
+
+async function openReview(notice) {
+    const token = session;
+    const dialog = el('review-dialog');
+    if (dialog.open || activeRole !== 'master') return;
+    const current = { id: notice.id, token, revision: 0 };
+    review = current;
+    el('review-notice').textContent = notice.title;
+    el('review-status').textContent = '기록을 불러오는 중입니다.';
+    el('review-save').disabled = true;
+    el('review-form').reset();
+    dialog.showModal();
+    try {
+        const record = await rpc('review', { target_id: notice.id }, token);
+        if (current !== review || token !== session) return;
+        current.revision = record?.revision ?? 0;
+        el('review-stage').value = record?.stage ?? '미검토';
+        el('review-memo').value = record?.memo ?? '';
+        el('review-due').value = record?.due ?? '';
+        el('review-task').value = record?.task ?? '';
+        el('review-status').textContent = '';
+        el('review-save').disabled = false;
+    } catch {
+        if (current === review) el('review-status').textContent = '기록을 불러오지 못했습니다.';
+    }
+}
+
+el('review-form').onsubmit = async (event) => {
+    event.preventDefault();
+    const current = review;
+    if (!current || current.token !== session) return;
+    const save = el('review-save');
+    save.disabled = true;
+    try {
+        const record = await rpc('save_review', {
+            target_id: current.id,
+            new_stage: el('review-stage').value,
+            new_memo: el('review-memo').value,
+            new_due: el('review-due').value || null,
+            new_task: el('review-task').value,
+            base_revision: current.revision,
+        }, current.token);
+        if (review !== current) return;
+        current.revision = record.revision;
+        el('review-status').textContent = '영업 검토를 저장했습니다.';
+        save.disabled = false;
+    } catch (error) {
+        if (review !== current) return;
+        el('review-status').textContent = error.status === 409
+            ? '다른 담당자가 먼저 저장했습니다. 입력 내용을 복사한 뒤 창을 다시 열어 주세요.'
+            : '저장하지 못했습니다. 연결 상태와 접속권을 확인하세요.';
+        save.disabled = error.status === 409;
+    }
+};
+el('review-close').onclick = () => el('review-dialog').close();
+el('review-dialog').onclose = () => {
+    review = undefined;
+    el('review-form').reset();
+};
 
 el('send').onsubmit = async (event) => {
     event.preventDefault();
@@ -187,6 +269,21 @@ el('send').onsubmit = async (event) => {
         return;
     }
     const email = el('email').value.trim().toLowerCase();
+    if (emailViewEnabled && event.submitter === el('direct-reader')) {
+        const reader = { email };
+        session = reader;
+        try {
+            await load();
+            if (session === reader) el('status').textContent = '';
+        } catch (error) {
+            if (session === reader) {
+                clear(error.status === 401 || error.status === 403
+                    ? '승인 목록에 등록된 업무 이메일을 입력하세요.'
+                    : '공고 조회에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.', false);
+            }
+        }
+        return;
+    }
     try {
         await request('/auth/v1/otp', { email, create_user: true });
         el('status').textContent = '업무 이메일로 받은 로그인 링크를 열어 주세요.';
@@ -242,7 +339,7 @@ el('add').onsubmit = async (event) => {
 };
 el('logout').onclick = () => clear('로그아웃했습니다.');
 window.addEventListener('storage', (event) => {
-    if ((event.key === sessionKey || event.key === null) && session && rememberedSession() !== session) {
+    if ((event.key === sessionKey || event.key === null) && typeof session === 'string' && rememberedSession() !== session) {
         clear('다른 탭에서 로그인 상태가 변경되었습니다. 다시 접속해 주세요.', false);
     }
 });
@@ -267,6 +364,7 @@ async function checkAccess() {
         if (error.status === 401 || error.status === 403) {
             clear('접속권 또는 로그인 유효기간을 확인하고 다시 로그인하세요.');
         } else {
+            el('review-dialog').close();
             el('dashboard').hidden = true;
             el('status').textContent = '공고 조회 연결을 확인하고 있습니다. 잠시 후 자동으로 다시 시도합니다.';
         }

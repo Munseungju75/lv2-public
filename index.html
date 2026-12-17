@@ -29,7 +29,8 @@ a { color: #8b251e; }
 <section id="login">
   <form id="send">
     <label>승인된 업무 이메일 <input id="email" type="email" autocomplete="email" required></label>
-    <button>로그인 링크 받기</button>
+    <button id="direct-reader" hidden>공고 조회</button>
+    <button id="master-login" type="submit">로그인 링크 받기</button>
   </form>
 </section>
 <section id="dashboard" hidden>
@@ -55,4 +56,20 @@ a { color: #8b251e; }
   </section>
 </section>
 <script type="module" src="./view.js"></script>
+<dialog id="review-dialog" aria-labelledby="review-title">
+  <form id="review-form">
+    <h2 id="review-title">영업 검토</h2>
+    <p id="review-notice"></p>
+    <p><label>검토 단계 <select id="review-stage">
+      <option>미검토</option><option>검토중</option><option>접촉예정</option>
+      <option>접촉완료</option><option>제안</option><option>수주</option><option>종료</option>
+    </select></label></p>
+    <p><label>메모 <textarea id="review-memo" maxlength="2000"></textarea></label></p>
+    <p><label>후속 일정 <input id="review-due" type="date"></label></p>
+    <p><label>후속 조치 <input id="review-task" maxlength="500"></label></p>
+    <p id="review-status" role="status"></p>
+    <button id="review-save">저장</button>
+    <button id="review-close" type="button">닫기</button>
+  </form>
+</dialog>
 </html>
