@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/png" href="./lv2-icon.png">
+<link rel="apple-touch-icon" href="./lv2-icon.png">
+<title>LV2 사업개발 대시보드</title>
+<style>
+body { margin: 0 auto; max-width: 70rem; padding: 1rem; font: 1rem/1.6 system-ui, sans-serif; color: #301d1d; background: #fff7f3; }
+h1 { color: #8b251e; }
+section, form { margin-bottom: 1rem; }
+input, button { font: inherit; padding: .5rem; margin: .25rem 0; }
+button { background: #8b251e; color: white; border: 0; border-radius: .3rem; cursor: pointer; }
+li { padding: .6rem 0; border-bottom: 1px solid #ebd6cd; }
+a { color: #8b251e; }
+</style>
+<h1>LV2 사업개발 대시보드</h1>
+<details>
+  <summary>바탕화면·홈 화면에 바로가기 추가</summary>
+  <ul>
+    <li><strong>Windows</strong> <button id="shortcut" type="button">바로가기 파일 받기</button> 다운로드한 파일을 바탕화면으로 옮기세요.</li>
+    <li><strong>안드로이드</strong> Chrome에서 이 페이지를 열고 <strong>⋮ → 홈 화면에 추가 → 바로가기 만들기</strong>를 선택하세요.</li>
+    <li><strong>아이폰</strong> Safari에서 이 페이지를 열고 <strong>공유 → 홈 화면에 추가 → 추가</strong>를 선택하세요.</li>
+  </ul>
+  <p id="shortcut-status" role="status"></p>
+</details>
+<p id="status" role="status"></p>
+<section id="login">
+  <form id="send">
+    <label>승인된 업무 이메일 <input id="email" type="email" autocomplete="email" required></label>
+    <button>로그인 링크 받기</button>
+  </form>
+</section>
+<section id="dashboard" hidden>
+  <button id="logout" type="button">로그아웃</button>
+  <p id="summary"></p>
+  <label>공고 검색 <input id="search" type="search" placeholder="공고명·자료원·지사"></label>
+  <label>자료원 <select id="source"><option value="">전체</option></select></label>
+  <label>관할 지사 <select id="branch"><option value="">전체</option></select></label>
+  <p id="results" role="status"></p>
+  <ul id="notices"></ul>
+  <nav id="pagination" aria-label="공고 목록 페이지" hidden>
+    <button id="previous" type="button">이전</button>
+    <span id="page-number" aria-live="polite"></span>
+    <button id="next" type="button">다음</button>
+  </nav>
+  <section id="management" hidden>
+    <h2>일반 사용자 관리</h2>
+    <form id="add">
+      <label>업무 이메일 <input id="reader" type="email" required></label>
+      <button>추가</button>
+    </form>
+    <ul id="members"></ul>
+  </section>
+</section>
+<script type="module" src="./view.js"></script>
+</html>
