@@ -1,4 +1,4 @@
-import * as config from './config.js';
+import * as config from './config.js?v=20261218-email';
 
 const el = (id) => document.getElementById(id);
 const { projectUrl, publishableKey, emailViewEnabled = false } = config;
