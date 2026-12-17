@@ -7,14 +7,38 @@
 <link rel="apple-touch-icon" href="./lv2-icon.png">
 <title>LV2 사업개발 대시보드</title>
 <style>
-body { margin: 0 auto; max-width: 70rem; padding: 1rem; font: 1rem/1.6 system-ui, sans-serif; color: #301d1d; background: #fff7f3; }
-h1 { color: #8b251e; }
-section, form { margin-bottom: 1rem; }
-input, button { font: inherit; padding: .5rem; margin: .25rem 0; }
-button { background: #8b251e; color: white; border: 0; border-radius: .3rem; cursor: pointer; }
-li { padding: .6rem 0; border-bottom: 1px solid #ebd6cd; }
-a { color: #8b251e; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 75rem; padding: clamp(1rem, 4vw, 3rem); font: 1rem/1.6 system-ui, sans-serif; color: #30201d; background: #faf6f2; }
+h1 { margin: 0; color: #752920; font-size: clamp(1.65rem, 4vw, 2.6rem); letter-spacing: -.05em; }
+h2 { margin: 0 0 .7rem; }
+header { border-bottom: 1px solid #e8d8cf; padding-bottom: 1rem; }
+details { margin: .5rem 0; }
+summary { cursor: pointer; color: #70433b; }
+#dashboard { margin-top: 1rem; }
+#dashboard-tools, #branch-tabs, #pagination, .notice-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+#dashboard-tools { justify-content: space-between; }
+#summary, #results, .notice-meta { color: #704f46; }
+#branch-tabs { margin: .8rem 0; }
+input, select, textarea, button { font: inherit; padding: .45rem .7rem; border-radius: .5rem; }
+input, select, textarea { border: 1px solid #d7bbb0; background: white; color: inherit; max-width: 100%; }
+button { background: #fff; color: #752920; border: 1px solid #d7bbb0; cursor: pointer; }
+button:hover { background: #f8e9e1; }
+button[aria-pressed="true"], #review-save, #add button, #send button { background: #752920; color: #fff; border-color: #752920; }
+button:disabled { opacity: .55; cursor: default; }
+a { color: #752920; text-underline-offset: .2em; }
+.filters { display: flex; flex-wrap: wrap; gap: .75rem; padding: .8rem; background: #f3e7de; border-radius: .75rem; }
+.filters label { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+#notices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .7rem; padding: 0; list-style: none; }
+#notices li { min-width: 0; padding: .85rem 1rem; background: #fff; border: 1px solid #ecdcd2; border-radius: .8rem; overflow-wrap: anywhere; }
+.notice-meta { font-size: .85rem; }
+.notice-title { margin: .25rem 0 .5rem; font-size: 1.05rem; }
+.notice-actions { column-gap: .8rem; font-size: .9rem; }
+#pagination { justify-content: center; }
+dialog { width: min(36rem, calc(100% - 2rem)); max-height: 85vh; border: 1px solid #d7bbb0; border-radius: 1rem; color: inherit; }
+dialog::backdrop { background: #2b170d80; }
+[hidden] { display: none !important; }
 </style>
+<header>
 <h1>LV2 사업개발 대시보드</h1>
 <details>
   <summary>바탕화면·홈 화면에 바로가기 추가</summary>
@@ -25,6 +49,7 @@ a { color: #8b251e; }
   </ul>
   <p id="shortcut-status" role="status"></p>
 </details>
+</header>
 <p id="status" role="status"></p>
 <section id="login">
   <form id="send">
@@ -34,11 +59,19 @@ a { color: #8b251e; }
   </form>
 </section>
 <section id="dashboard" hidden>
-  <button id="logout" type="button">로그아웃</button>
+  <div id="dashboard-tools">
   <p id="summary"></p>
+  <div>
+  <button id="open-management" type="button" hidden>사용자 승인 관리</button>
+  <button id="logout" type="button">로그아웃</button>
+  </div>
+  </div>
+  <nav id="branch-tabs" aria-label="관할 지사"></nav>
+  <div class="filters">
   <label>공고 검색 <input id="search" type="search" placeholder="공고명·자료원·지사"></label>
   <label>자료원 <select id="source"><option value="">전체</option></select></label>
-  <label>관할 지사 <select id="branch"><option value="">전체</option></select></label>
+  <label>공고 종류 <select id="notice-kind"><option value="">전체</option><option value="building">건축 인허가</option></select></label>
+  </div>
   <p id="results" role="status"></p>
   <ul id="notices"></ul>
   <nav id="pagination" aria-label="공고 목록 페이지" hidden>
@@ -46,15 +79,17 @@ a { color: #8b251e; }
     <span id="page-number" aria-live="polite"></span>
     <button id="next" type="button">다음</button>
   </nav>
-  <section id="management" hidden>
-    <h2>일반 사용자 관리</h2>
+</section>
+  <dialog id="management" aria-labelledby="management-title">
+    <h2 id="management-title">사용자 승인 관리</h2>
     <form id="add">
       <label>업무 이메일 <input id="reader" type="email" required></label>
       <button>추가</button>
     </form>
+    <p id="management-status" role="status"></p>
     <ul id="members"></ul>
-  </section>
-</section>
+    <form method="dialog"><button>닫기</button></form>
+  </dialog>
 <script type="module" src="./view.js"></script>
 <dialog id="review-dialog" aria-labelledby="review-title">
   <form id="review-form">

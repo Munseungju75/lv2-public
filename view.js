@@ -9,6 +9,12 @@ const pageSize = 30;
 let notices = [];
 let snapshotVersion;
 let pageIndex = 0;
+let selectedBranch = '';
+const branches = ['남부지사', '중부지사', '동부지사', '기장지사', '울산지사'];
+
+function noticeBranch(notice) {
+    return branches.includes(notice.branch) ? notice.branch : '기타';
+}
 let activeRole;
 let checkingAccess = false;
 let review;
@@ -83,15 +89,19 @@ function clear(message, forget = true) {
         // Browser storage may be unavailable.
     }
     el('dashboard').hidden = true;
-    el('management').hidden = true;
+    el('management').close();
+    el('open-management').hidden = true;
+    el('management-status').textContent = '';
     el('notices').replaceChildren();
     el('members').replaceChildren();
     el('search').value = '';
+    el('notice-kind').value = '';
     notices = [];
     snapshotVersion = undefined;
     activeRole = undefined;
     el('review-dialog').close();
     pageIndex = 0;
+    selectedBranch = '';
     updateFilters();
     renderNotices();
     el('login').hidden = false;
@@ -120,34 +130,47 @@ async function changeReader(address, enabled) {
         const members = await readMembers(token);
         if (token !== session) return;
         if (enabled && !members.some(({ email }) => email === address.trim().toLowerCase())) {
-            el('status').textContent = '일반 사용자 목록에 추가되지 않았습니다. 마스터로 이미 등록된 이메일인지 확인하세요.';
+            el('management-status').textContent = '목록에 추가되지 않았습니다. 마스터로 이미 등록된 이메일인지 확인하세요.';
         } else {
-            el('status').textContent = enabled ? '일반 사용자 목록에 등록했습니다.' : '접속권을 회수했습니다.';
+            el('management-status').textContent = enabled ? '일반 사용자 목록에 등록했습니다.' : '접속권을 회수했습니다.';
         }
     } catch {
-        if (token === session) el('status').textContent = '권한 또는 일반 사용자 정원(17명)을 확인하세요.';
+        if (token === session) el('management-status').textContent = '권한 또는 일반 사용자 정원(17명)을 확인하세요.';
     }
 }
 
 function updateFilters() {
-    for (const field of ['source', 'branch']) {
-        const select = el(field);
-        const current = select.value;
-        const values = [...new Set(notices.map((notice) => notice[field]).filter(Boolean))];
-        values.sort((left, right) => left.localeCompare(right, 'ko'));
-        select.replaceChildren(new Option('전체', ''), ...values.map((value) => new Option(value, value)));
-        select.value = values.includes(current) ? current : '';
-    }
+    const select = el('source');
+    const current = select.value;
+    const values = [...new Set(notices.map((notice) => notice.source).filter(Boolean))];
+    values.sort((left, right) => left.localeCompare(right, 'ko'));
+    select.replaceChildren(new Option('전체', ''), ...values.map((value) => new Option(value, value)));
+    select.value = values.includes(current) ? current : '';
+    const tabs = el('branch-tabs');
+    tabs.replaceChildren(...['', ...branches, '기타'].map((branch) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = branch || '전체';
+        button.setAttribute('aria-pressed', String(branch === selectedBranch));
+        button.onclick = () => {
+            selectedBranch = branch;
+            for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab === button));
+            resetResults();
+        };
+        return button;
+    }));
 }
 
 function renderNotices() {
     const query = el('search').value.trim().toLowerCase();
     const source = el('source').value;
-    const branch = el('branch').value;
+    const branch = selectedBranch;
+    const buildingOnly = el('notice-kind').value === 'building';
     const matches = notices.filter((notice) =>
         (!source || notice.source === source) &&
-        (!branch || notice.branch === branch) &&
-        [notice.title, notice.source, notice.branch].join(' ').toLowerCase().includes(query));
+        (!branch || noticeBranch(notice) === branch) &&
+        (!buildingOnly || notice.is_building === true) &&
+        [notice.title, notice.source, notice.branch, noticeBranch(notice)].join(' ').toLowerCase().includes(query));
     const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
     pageIndex = Math.min(pageIndex, pageCount - 1);
     el('results').textContent = matches.length ? `검색 결과 ${matches.length}건` : '조건에 맞는 공고가 없습니다.';
@@ -158,21 +181,38 @@ function renderNotices() {
     const start = pageIndex * pageSize;
     el('notices').replaceChildren(...matches.slice(start, start + pageSize).map((notice) => {
         const row = document.createElement('li');
-        row.textContent = [notice.date, notice.source, notice.title, notice.branch].join(' · ');
+        const meta = document.createElement('div');
+        meta.className = 'notice-meta';
+        meta.textContent = [notice.date, notice.source, noticeBranch(notice), notice.is_building && '건축 인허가'].filter(Boolean).join(' · ');
+        const title = document.createElement('h3');
+        title.className = 'notice-title';
+        title.textContent = notice.title;
+        const actions = document.createElement('div');
+        actions.className = 'notice-actions';
+        row.append(meta, title, actions);
         if (notice.url && /^https?:\/\//i.test(notice.url)) {
             const link = document.createElement('a');
             link.href = notice.url;
             link.textContent = '공식 원문';
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
-            row.append(' ', link);
+            actions.append(link);
+        }
+        if (notice.map_query && !notice.is_building) {
+            const map = document.createElement('a');
+            map.href = 'https://map.naver.com/p/search/' + encodeURIComponent(notice.map_query);
+            map.target = '_blank';
+            map.rel = 'noopener noreferrer';
+            map.textContent = '네이버 지도';
+            map.title = notice.map_query;
+            actions.append(map);
         }
         if (activeRole === 'master' && notice.id) {
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = '영업 검토';
             button.onclick = () => openReview(notice);
-            row.append(' ', button);
+            actions.append(button);
         }
         return row;
     }));
@@ -196,8 +236,8 @@ async function load() {
     } else if (roleChanged) {
         renderNotices();
     }
-    el('management').hidden = role !== 'master';
-    if (role === 'master') await readMembers(token);
+    el('open-management').hidden = role !== 'master';
+    if (role !== 'master') el('management').close();
     if (token !== session) return;
     el('login').hidden = true;
     el('dashboard').hidden = false;
@@ -324,7 +364,18 @@ function resetResults() {
 
 el('search').oninput = resetResults;
 el('source').onchange = resetResults;
-el('branch').onchange = resetResults;
+el('notice-kind').onchange = resetResults;
+el('open-management').onclick = async () => {
+    if (activeRole !== 'master') return;
+    el('management-status').textContent = '목록을 불러오는 중입니다.';
+    el('management').showModal();
+    try {
+        await readMembers(session);
+        if (el('management').open) el('management-status').textContent = '';
+    } catch {
+        if (el('management').open) el('management-status').textContent = '사용자 목록을 불러오지 못했습니다.';
+    }
+};
 el('previous').onclick = () => {
     pageIndex = Math.max(0, pageIndex - 1);
     renderNotices();
@@ -352,8 +403,6 @@ async function checkAccess() {
         if (token !== session) return;
         if (role !== activeRole || version !== snapshotVersion) {
             await load();
-        } else if (role === 'master') {
-            await readMembers(token);
         }
         if (token === session && el('dashboard').hidden) {
             el('dashboard').hidden = false;
@@ -365,6 +414,7 @@ async function checkAccess() {
             clear('접속권 또는 로그인 유효기간을 확인하고 다시 로그인하세요.');
         } else {
             el('review-dialog').close();
+            el('management').close();
             el('dashboard').hidden = true;
             el('status').textContent = '공고 조회 연결을 확인하고 있습니다. 잠시 후 자동으로 다시 시도합니다.';
         }
