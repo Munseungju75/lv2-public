@@ -19,7 +19,7 @@ let activeRole;
 let checkingAccess = false;
 let review;
 
-el('shortcut').onclick = () => {
+el('shortcut').onclick = async () => {
     const page = new URL(window.location.href);
     if (page.protocol !== 'https:' || page.hostname === 'localhost') {
         el('shortcut-status').textContent = '배포된 LV2 웹 주소에서 바로가기를 받을 수 있습니다.';
@@ -29,11 +29,31 @@ el('shortcut').onclick = () => {
     page.hash = '';
     const file = new Blob(['[InternetShortcut]\r\nURL=' + page.href + '\r\n'],
         { type: 'application/internet-shortcut' });
+    const filename = 'LV2 사업개발 대시보드.url';
+    const feedback = el('shortcut-status');
+    feedback.textContent = '';
+    if (typeof window.showSaveFilePicker === 'function') {
+        try {
+            const handle = await window.showSaveFilePicker({
+                suggestedName: filename,
+                startIn: 'desktop',
+                types: [{ description: '인터넷 바로가기', accept: { 'application/internet-shortcut': ['.url'] } }],
+            });
+            const writer = await handle.createWritable();
+            await writer.write(file);
+            await writer.close();
+            feedback.textContent = '바로가기를 저장했습니다.';
+            return;
+        } catch (error) {
+            if (error.name === 'AbortError') return;
+        }
+    }
     const download = document.createElement('a');
     download.href = URL.createObjectURL(file);
-    download.download = 'LV2 사업개발 대시보드.url';
+    download.download = filename;
     download.click();
     setTimeout(() => URL.revokeObjectURL(download.href), 30000);
+    feedback.textContent = '다운로드한 바로가기 파일을 바탕화면으로 옮겨 주세요.';
 };
 
 function remember(token, expiresAt) {
@@ -173,7 +193,7 @@ function renderNotices() {
         [notice.title, notice.source, notice.branch, noticeBranch(notice)].join(' ').toLowerCase().includes(query));
     const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
     pageIndex = Math.min(pageIndex, pageCount - 1);
-    el('results').textContent = matches.length ? `검색 결과 ${matches.length}건` : '조건에 맞는 공고가 없습니다.';
+    el('results').textContent = matches.length ? `검색 결과 ${matches.length}건 · 공고일 최신순` : '조건에 맞는 공고가 없습니다.';
     el('pagination').hidden = pageCount === 1;
     el('page-number').textContent = `${pageIndex + 1} / ${pageCount}`;
     el('previous').disabled = pageIndex === 0;
@@ -233,7 +253,8 @@ async function load() {
     activeRole = role;
     if (version !== snapshotVersion) {
         snapshotVersion = version;
-        notices = snapshot?.notices || [];
+        notices = [...(snapshot?.notices || [])].sort((left, right) =>
+            (right.date || '').localeCompare(left.date || ''));
         el('summary').textContent = snapshot
             ? `자료 반영 ${new Date(version).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} · ${notices.length}건`
             : '반영된 공고가 없습니다.';
