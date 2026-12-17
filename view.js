@@ -1,7 +1,7 @@
-import * as config from './config.js?v=20261218-email';
+import * as config from './config.js?v=20261218-search';
 
 const el = (id) => document.getElementById(id);
-const { projectUrl, publishableKey, emailViewEnabled = false } = config;
+const { projectUrl, publishableKey, emailViewEnabled = false, groupAccessEnabled = false } = config;
 el('direct-reader').hidden = !emailViewEnabled;
 let session = null;
 const sessionKey = 'lv2-session:' + projectUrl;
@@ -11,6 +11,18 @@ let snapshotVersion;
 let pageIndex = 0;
 let selectedBranch = '';
 const branches = ['남부지사', '중부지사', '동부지사', '기장지사', '울산지사'];
+const accessGroups = ['본부', ...branches];
+let activeGroup;
+
+function groupOptions(selected = '') {
+    return [new Option('소속 지정', '', false, selected === ''),
+        ...accessGroups.map((group) => new Option(group, group, false, group === selected))];
+}
+
+el('reader-group').replaceChildren(...groupOptions());
+el('reader-group-field').hidden = !groupAccessEnabled;
+el('reader-group').disabled = !groupAccessEnabled;
+el('reader-group').required = groupAccessEnabled;
 
 function noticeBranch(notice) {
     return branches.includes(notice.branch) ? notice.branch : '기타';
@@ -116,9 +128,14 @@ function clear(message, forget = true) {
     el('members').replaceChildren();
     el('search').value = '';
     el('notice-kind').value = '';
+    el('notice-period').value = '';
+    el('search-field').value = '';
+    el('show-all-notices').checked = false;
+    el('source').value = '';
     notices = [];
     snapshotVersion = undefined;
     activeRole = undefined;
+    activeGroup = undefined;
     el('review-dialog').close();
     pageIndex = 0;
     selectedBranch = '';
@@ -129,33 +146,52 @@ function clear(message, forget = true) {
 }
 
 async function readMembers(token) {
-    const members = await rpc('members', {}, token);
+    const members = await rpc(groupAccessEnabled ? 'group_members' : 'members', {}, token);
     if (token !== session) return;
-    el('members').replaceChildren(...members.map(({ email }) => {
+    el('members').replaceChildren(...members.map(({ email, access_group: group }) => {
         const row = document.createElement('li');
+        const move = document.createElement('select');
+        move.setAttribute('aria-label', `${email} 소속 변경`);
+        move.replaceChildren(...groupOptions(group || ''));
+        move.options[0].disabled = true;
+        move.onchange = async () => {
+            move.disabled = true;
+            if (!await changeReader(email, true, move.value)) {
+                move.value = group || '';
+                move.disabled = false;
+            }
+        };
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = '접속권 회수';
         button.onclick = () => changeReader(email, false);
-        row.append(email + ' ', button);
+        row.append(email + ' ');
+        if (groupAccessEnabled) row.append(move, ' ');
+        row.append(button);
         return row;
     }));
     return members;
 }
 
-async function changeReader(address, enabled) {
+async function changeReader(address, enabled, group) {
     const token = session;
     try {
-        await rpc('set_reader', { address, enabled }, token);
+        if (enabled && groupAccessEnabled) {
+            await rpc('assign_reader', { address, new_group: group }, token);
+        } else {
+            await rpc('set_reader', { address, enabled }, token);
+        }
         const members = await readMembers(token);
-        if (token !== session) return;
+        if (token !== session) return false;
         if (enabled && !members.some(({ email }) => email === address.trim().toLowerCase())) {
             el('management-status').textContent = '목록에 추가되지 않았습니다. 마스터로 이미 등록된 이메일인지 확인하세요.';
         } else {
             el('management-status').textContent = enabled ? '일반 사용자 목록에 등록했습니다.' : '접속권을 회수했습니다.';
         }
+        return true;
     } catch {
         if (token === session) el('management-status').textContent = '권한 또는 일반 사용자 정원(17명)을 확인하세요.';
+        return false;
     }
 }
 
@@ -167,7 +203,8 @@ function updateFilters() {
     select.replaceChildren(new Option('전체', ''), ...values.map((value) => new Option(value, value)));
     select.value = values.includes(current) ? current : '';
     const tabs = el('branch-tabs');
-    tabs.replaceChildren(...['', ...branches, '기타'].map((branch) => {
+    const visibleBranches = branches.includes(activeGroup) ? [activeGroup] : ['', ...branches, '기타'];
+    tabs.replaceChildren(...visibleBranches.map((branch) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = branch || '전체';
@@ -181,16 +218,67 @@ function updateFilters() {
     }));
 }
 
+function normalizedSearch(value) {
+    return String(value ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function searchTerms(query) {
+    return [...query.matchAll(/"([^"]+)"|([^"\s]+)/g)]
+        .map((match) => normalizedSearch(match[1] || match[2])).filter(Boolean);
+}
+
+function noticeKindMatches(notice, kind) {
+    if (!kind) return true;
+    if (kind === 'building') return notice.is_building === true;
+    if (notice.is_building) return false;
+    const title = normalizedSearch(notice.title).replace(/\s+/g, '');
+    const source = normalizedSearch(notice.source).replace(/\s+/g, '');
+    switch (kind) {
+        case 'development': return /개발행위허가/.test(title + source);
+        case 'compensation': return /보상계획|토지보상|수용재결|보상협의/.test(title);
+        case 'procurement': return /입찰|발주계획|사전규격/.test(title + source);
+        case 'planning': return /도시(?:관리|군관리)계획|지구단위계획|실시계획|사업시행(?:인가|계획)|지형도면/.test(title);
+        default: return false;
+    }
+}
+
+function noticeDateMatches(date, period, today) {
+    if (!period) return true;
+    const dateTime = Date.parse(date);
+    const days = (Date.parse(today) - dateTime) / 86400000;
+    return days >= 0 && days < Number(period);
+}
+
+function isLandOpportunity(notice) {
+    const title = normalizedSearch(notice.title).replace(/\s+/g, '');
+    const source = normalizedSearch(notice.source).replace(/\s+/g, '');
+    const excluded = /지적재조사|도로(?:굴착|점용|무단점용|명주소|정비보|지정)|(?:소)?하천점용|공유수면점[·ㆍ]?사용|적치물|변상금|구매|관급자재|지급자재|제작및납품|채용|면접|기간제근로자|보수공사|폐기물처리|유지관리|환경정비공사|재해영향성검토용역|수립지침.*행정예고|건설사업관리용역|활력있고아름다운거리조성/;
+    if (excluded.test(title)) return false;
+    const milestones = /공사착공|사업착공|보상계획|토지보상|부지매입|부지조성공사|실시계획.{0,15}(인가|승인)|지적(?:확정)?측량/;
+    if (/안전(?:관리|점검|확보)|품질(?:관리|점검|향상)|업무협약|투자협약|기술지원|mou/.test(title)
+        && !milestones.test(title)) return false;
+    return notice.is_building === true || /개발행위허가/.test(source) || milestones.test(title)
+        || /지적|측량|토지개발|개발행위|도시개발|도시(?:관리|군관리)?계획|지구단위계획|택지|산업단지|재개발|재건축|도시재생|공공주택|주택건설사업계획|정비구역|토지수용|토지세목|편입토지|사업인정|지형도면|실시계획|공원조성계획|공간정보|디지털트윈/.test(title);
+}
+
 function renderNotices() {
-    const query = el('search').value.trim().toLowerCase();
+    const terms = searchTerms(el('search').value);
     const source = el('source').value;
     const branch = selectedBranch;
-    const buildingOnly = el('notice-kind').value === 'building';
-    const matches = notices.filter((notice) =>
-        (!source || notice.source === source) &&
-        (!branch || noticeBranch(notice) === branch) &&
-        (!buildingOnly || notice.is_building === true) &&
-        [notice.title, notice.source, notice.branch, noticeBranch(notice)].join(' ').toLowerCase().includes(query));
+    const kind = el('notice-kind').value;
+    const period = el('notice-period').value;
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+    const titleOnly = el('search-field').value === 'title';
+    const showAll = el('show-all-notices').checked;
+    const matches = notices.filter((notice) => {
+        if ((source && notice.source !== source) || (branch && noticeBranch(notice) !== branch)
+            || !noticeKindMatches(notice, kind) || !noticeDateMatches(notice.date, period, today)
+            || (!showAll && !isLandOpportunity(notice))) return false;
+        const fields = titleOnly ? [notice.title]
+            : [notice.title, notice.source, notice.branch, noticeBranch(notice), notice.map_query];
+        const searchFields = fields.map(normalizedSearch);
+        return terms.every((term) => searchFields.some((field) => field.includes(term)));
+    });
     const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
     pageIndex = Math.min(pageIndex, pageCount - 1);
     el('results').textContent = matches.length ? `검색 결과 ${matches.length}건 · 공고일 최신순` : '조건에 맞는 공고가 없습니다.';
@@ -233,7 +321,7 @@ function renderNotices() {
             }
             actions.append(map);
         }
-        if (activeRole === 'master' && notice.id) {
+        if (typeof session === 'string' && (activeRole === 'master' || (groupAccessEnabled && activeRole)) && notice.id) {
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = '영업 검토';
@@ -246,12 +334,14 @@ function renderNotices() {
 
 async function load() {
     const token = session;
-    const { role, snapshot } = await rpc('read', {}, token);
+    const { role, group, snapshot } = await rpc('read', {}, token);
     if (token !== session) return;
     const version = snapshot?.updated_at ?? null;
-    const roleChanged = role !== activeRole;
+    const accessChanged = role !== activeRole || group !== activeGroup;
     activeRole = role;
-    if (version !== snapshotVersion) {
+    activeGroup = group;
+    if (accessChanged) selectedBranch = branches.includes(group) ? group : '';
+    if (version !== snapshotVersion || accessChanged) {
         snapshotVersion = version;
         notices = [...(snapshot?.notices || [])].sort((left, right) =>
             (right.date || '').localeCompare(left.date || ''));
@@ -260,10 +350,9 @@ async function load() {
             : '반영된 공고가 없습니다.';
         updateFilters();
         renderNotices();
-    } else if (roleChanged) {
-        renderNotices();
     }
     el('open-management').hidden = role !== 'master';
+    el('review-login').hidden = !groupAccessEnabled || typeof token === 'string';
     if (role !== 'master') el('management').close();
     if (token !== session) return;
     el('login').hidden = true;
@@ -273,7 +362,7 @@ async function load() {
 async function openReview(notice) {
     const token = session;
     const dialog = el('review-dialog');
-    if (dialog.open || activeRole !== 'master') return;
+    if (dialog.open || typeof token !== 'string' || !activeRole) return;
     const current = { id: notice.id, token, revision: 0 };
     review = current;
     el('review-notice').textContent = notice.title;
@@ -392,6 +481,16 @@ function resetResults() {
 el('search').oninput = resetResults;
 el('source').onchange = resetResults;
 el('notice-kind').onchange = resetResults;
+el('notice-period').onchange = resetResults;
+el('search-field').onchange = resetResults;
+el('show-all-notices').onchange = resetResults;
+el('clear-filters').onclick = () => {
+    el('show-all-notices').checked = false;
+    for (const id of ['search', 'source', 'notice-kind', 'notice-period', 'search-field']) el(id).value = '';
+    selectedBranch = branches.includes(activeGroup) ? activeGroup : '';
+    updateFilters();
+    resetResults();
+};
 el('open-management').onclick = async () => {
     if (activeRole !== 'master') return;
     el('management-status').textContent = '목록을 불러오는 중입니다.';
@@ -413,9 +512,17 @@ el('next').onclick = () => {
 };
 el('add').onsubmit = async (event) => {
     event.preventDefault();
-    await changeReader(el('reader').value, true);
+    if (await changeReader(el('reader').value, true, el('reader-group').value)) {
+        el('add').reset();
+    }
 };
 el('logout').onclick = () => clear('로그아웃했습니다.');
+el('review-login').onclick = () => {
+    const address = session?.email ?? '';
+    clear('영업 검토를 시작하려면 업무 이메일로 로그인 링크를 받아 주세요.', false);
+    el('email').value = address;
+    el('master-login').focus();
+};
 window.addEventListener('storage', (event) => {
     if ((event.key === sessionKey || event.key === null) && typeof session === 'string' && rememberedSession() !== session) {
         clear('다른 탭에서 로그인 상태가 변경되었습니다. 다시 접속해 주세요.', false);
@@ -426,9 +533,9 @@ async function checkAccess() {
     if (!token || checkingAccess) return;
     checkingAccess = true;
     try {
-        const { role, updated_at: version } = await rpc('status', {}, token);
+        const { role, group, updated_at: version } = await rpc('status', {}, token);
         if (token !== session) return;
-        if (role !== activeRole || version !== snapshotVersion) {
+        if (role !== activeRole || group !== activeGroup || version !== snapshotVersion) {
             await load();
         }
         if (token === session && el('dashboard').hidden) {

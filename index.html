@@ -58,7 +58,7 @@ dialog::backdrop { background: #2b170d80; }
   <form id="send">
     <label>승인된 업무 이메일 <input id="email" type="email" autocomplete="email" required></label>
     <button id="direct-reader" hidden>공고 조회</button>
-    <button id="master-login" type="submit">로그인 링크 받기</button>
+    <button id="master-login" type="submit">영업 검토 로그인 링크 받기</button>
   </form>
 </section>
 <section id="dashboard" hidden>
@@ -66,14 +66,23 @@ dialog::backdrop { background: #2b170d80; }
   <p id="summary"></p>
   <div>
   <button id="open-management" type="button" hidden>사용자 승인 관리</button>
+  <button id="review-login" type="button" hidden>영업 검토 로그인</button>
   <button id="logout" type="button">로그아웃</button>
   </div>
   </div>
   <nav id="branch-tabs" aria-label="관할 지사"></nav>
   <div class="filters">
-  <label>공고 검색 <input id="search" type="search" placeholder="공고명·자료원·지사"></label>
+  <label>공고 검색 <input id="search" type="search" placeholder="공고명·공고번호·사업 위치"></label>
+  <label>검색 범위 <select id="search-field"><option value="">전체 항목</option><option value="title">공고 제목</option></select></label>
   <label>자료원 <select id="source"><option value="">전체</option></select></label>
-  <label>공고 종류 <select id="notice-kind"><option value="">전체</option><option value="building">건축 인허가</option></select></label>
+  <label>공고일 <select id="notice-period"><option value="">전체 기간</option><option value="1">오늘 게시</option><option value="7">최근 7일</option><option value="30">최근 30일</option></select></label>
+  <label>공고 종류 <select id="notice-kind">
+    <option value="">전체</option><option value="building">건축 인허가</option>
+    <option value="development">개발행위허가</option><option value="compensation">보상·수용</option>
+    <option value="procurement">입찰·발주</option><option value="planning">도시계획·사업 인가</option>
+  </select></label>
+  <label><input id="show-all-notices" type="checkbox"> 관련성 제한 없이 보기</label>
+  <button id="clear-filters" type="button">검색 조건 초기화</button>
   </div>
   <p id="results" role="status"></p>
   <ul id="notices"></ul>
@@ -87,13 +96,14 @@ dialog::backdrop { background: #2b170d80; }
     <h2 id="management-title">사용자 승인 관리</h2>
     <form id="add">
       <label>업무 이메일 <input id="reader" type="email" required></label>
+      <label id="reader-group-field" hidden>소속 <select id="reader-group" disabled></select></label>
       <button>추가</button>
     </form>
     <p id="management-status" role="status"></p>
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-email"></script>
+<script type="module" src="./view.js?v=20261218-search"></script>
 <dialog id="review-dialog" aria-labelledby="review-title">
   <form id="review-form">
     <h2 id="review-title">영업 검토</h2>
