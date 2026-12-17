@@ -198,13 +198,19 @@ function renderNotices() {
             link.rel = 'noopener noreferrer';
             actions.append(link);
         }
-        if (notice.map_query && !notice.is_building) {
-            const map = document.createElement('a');
-            map.href = 'https://map.naver.com/p/search/' + encodeURIComponent(notice.map_query);
-            map.target = '_blank';
-            map.rel = 'noopener noreferrer';
-            map.textContent = '네이버 지도';
-            map.title = notice.map_query;
+        if (!notice.is_building) {
+            const map = document.createElement(notice.map_query ? 'a' : 'span');
+            map.className = notice.map_query ? 'map-action' : 'map-action map-unavailable';
+            if (notice.map_query) {
+                map.href = 'https://map.naver.com/p/search/' + encodeURIComponent(notice.map_query);
+                map.target = '_blank';
+                map.rel = 'noopener noreferrer';
+                map.textContent = '위치 보기 ↗';
+                map.setAttribute('aria-label', `위치 보기, 네이버 지도에서 ${notice.map_query} 검색`);
+                map.title = notice.map_query;
+            } else {
+                map.textContent = '위치 미확인';
+            }
             actions.append(map);
         }
         if (activeRole === 'master' && notice.id) {
