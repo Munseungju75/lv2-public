@@ -27,45 +27,97 @@ el('reader-group').required = groupAccessEnabled;
 function noticeBranch(notice) {
     return branches.includes(notice.branch) ? notice.branch : '기타';
 }
+
+function locationCity(notice) {
+    const source = notice.source || '';
+    return branches.includes(notice.branch)
+        ? (notice.branch === '울산지사' ? '울산' : '부산')
+        : (source.startsWith('울산') ? '울산' : source.startsWith('부산') ? '부산' : '');
+}
+
+function locationSearchUrl(notice, channel) {
+    const title = (notice.title || '').trim();
+    if (!title) return '';
+    const city = locationCity(notice);
+    const subject = title.replace(/\.{3}$|…$/u, '').trim();
+    if (!subject) return '';
+    const query = [city && !subject.includes(city) ? city : '', subject].filter(Boolean).join(' ');
+    return 'https://search.naver.com/search.naver?' + new URLSearchParams({ where: channel, query });
+}
+
+function locationCandidates(excerpt, city) {
+    const text = excerpt.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+    const cityName = '(?:(?:부산|울산)(?:광역시)? )?';
+    const district = '(?:[가-힣]{1,8}(?:구|군) )?';
+    const neighborhood = '(?:[가-힣0-9]{1,15}(?:읍|면) )?[가-힣0-9]{1,18}(?:동|리|가|읍|면)';
+    const lot = new RegExp(`(?<![가-힣0-9])${cityName}${district}${neighborhood} (?:산 ?)?[0-9]{1,5}(?:-[0-9]{1,5})?(?![0-9-])`, 'gu');
+    const road = new RegExp(`(?<![가-힣0-9])${cityName}${district}[가-힣0-9·]{1,24}(?:대로|로|길) [0-9]{1,5}(?:-[0-9]{1,5})?(?![0-9-])`, 'gu');
+    const area = new RegExp(`(?<![가-힣0-9])${cityName}${district}${neighborhood}(?= (?:일원|일대|부지)|[은는이가] 사업)`, 'gu');
+    const result = new Set();
+    for (const pattern of [lot, road, area]) {
+        for (const match of text.matchAll(pattern)) {
+            const address = match[0];
+            if ([...result].some((known) => known.includes(address))) continue;
+            result.add(city && !/^(?:부산|울산)/u.test(address) ? `${city} ${address}` : address);
+        }
+    }
+    return [...result].slice(0, 10);
+}
+
+let locationNotice;
+function openLocationSearch(notice) {
+    locationNotice = notice;
+    el('location-form').reset();
+    el('location-status').textContent = '';
+    el('location-candidates').replaceChildren();
+    el('location-notice').textContent = notice.title;
+    el('location-news').href = locationSearchUrl(notice, 'news');
+    el('location-cafe').href = locationSearchUrl(notice, 'cafe');
+    el('location-dialog').showModal();
+}
+
+el('location-form').onsubmit = (event) => {
+    event.preventDefault();
+    if (!locationNotice) return;
+    const candidates = locationCandidates(el('location-evidence').value, locationCity(locationNotice));
+    el('location-status').textContent = candidates.length
+        ? '본문에서 찾은 위치 후보입니다. 원문에서 사업부지와 일치하는지 확인하세요.'
+        : '지번·도로명주소·행정 지명을 찾지 못했습니다. 위치가 나온 문장을 다시 붙여넣어 주세요.';
+    el('location-candidates').replaceChildren(...candidates.map((address) => {
+        const row = document.createElement('li');
+        const link = document.createElement('a');
+        link.textContent = address + ' · 네이버 지도 ↗';
+        link.href = 'https://map.naver.com/p/search/' + encodeURIComponent(address);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        row.append(link);
+        return row;
+    }));
+};
+el('location-dialog').onclose = () => {
+    locationNotice = undefined;
+    el('location-form').reset();
+    el('location-candidates').replaceChildren();
+};
 let activeRole;
 let checkingAccess = false;
 let review;
 
 el('shortcut').onclick = async () => {
-    const page = new URL(window.location.href);
-    if (page.protocol !== 'https:' || page.hostname === 'localhost') {
-        el('shortcut-status').textContent = '배포된 LV2 웹 주소에서 바로가기를 받을 수 있습니다.';
-        return;
-    }
-    page.search = '';
-    page.hash = '';
-    const file = new Blob(['[InternetShortcut]\r\nURL=' + page.href + '\r\n'],
-        { type: 'application/internet-shortcut' });
-    const filename = 'LV2 사업개발 대시보드.url';
+    const page = new URL('./', window.location.href).href;
     const feedback = el('shortcut-status');
-    feedback.textContent = '';
-    if (typeof window.showSaveFilePicker === 'function') {
-        try {
-            const handle = await window.showSaveFilePicker({
-                suggestedName: filename,
-                startIn: 'desktop',
-                types: [{ description: '인터넷 바로가기', accept: { 'application/internet-shortcut': ['.url'] } }],
-            });
-            const writer = await handle.createWritable();
-            await writer.write(file);
-            await writer.close();
-            feedback.textContent = '바로가기를 저장했습니다.';
-            return;
-        } catch (error) {
-            if (error.name === 'AbortError') return;
-        }
+    const field = el('copy-url');
+    try {
+        await navigator.clipboard.writeText(page);
+        field.hidden = true;
+        feedback.textContent = 'LV2 주소를 복사했습니다.';
+    } catch {
+        field.value = page;
+        field.hidden = false;
+        field.focus();
+        field.select();
+        feedback.textContent = '선택된 주소를 복사해 주세요.';
     }
-    const download = document.createElement('a');
-    download.href = URL.createObjectURL(file);
-    download.download = filename;
-    download.click();
-    setTimeout(() => URL.revokeObjectURL(download.href), 30000);
-    feedback.textContent = '다운로드한 바로가기 파일을 바탕화면으로 옮겨 주세요.';
 };
 
 function remember(token, expiresAt) {
@@ -122,6 +174,7 @@ function clear(message, forget = true) {
     }
     el('dashboard').hidden = true;
     el('management').close();
+    el('location-dialog').close();
     el('open-management').hidden = true;
     el('management-status').textContent = '';
     el('notices').replaceChildren();
@@ -203,7 +256,7 @@ function updateFilters() {
     select.replaceChildren(new Option('전체', ''), ...values.map((value) => new Option(value, value)));
     select.value = values.includes(current) ? current : '';
     const tabs = el('branch-tabs');
-    const visibleBranches = branches.includes(activeGroup) ? [activeGroup] : ['', ...branches, '기타'];
+    const visibleBranches = branches.includes(activeGroup) ? [activeGroup] : ['', ...branches];
     tabs.replaceChildren(...visibleBranches.map((branch) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -242,11 +295,35 @@ function noticeKindMatches(notice, kind) {
     }
 }
 
+function monthStart(today) {
+    const [year, month, day] = today.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(year, month - 1, 0)).getUTCDate();
+    return new Date(Date.UTC(year, month - 2, Math.min(day, lastDay))).toISOString().slice(0, 10);
+}
+
 function noticeDateMatches(date, period, today) {
-    if (!period) return true;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return false;
     const dateTime = Date.parse(date);
+    if (!Number.isFinite(dateTime) || new Date(dateTime).toISOString().slice(0, 10) !== date) return false;
+    if (date < monthStart(today) || date > today) return false;
+    if (!period) return true;
     const days = (Date.parse(today) - dateTime) / 86400000;
     return days >= 0 && days < Number(period);
+}
+
+function hasLocalNoticeOriginal(notice) {
+    if (!branches.includes(notice.branch)) return false;
+    try {
+        const url = new URL(notice.url);
+        if (!['https:', 'http:'].includes(url.protocol)) return false;
+        const source = normalizedSearch(notice.source).replace(/\s+/g, '');
+        const title = normalizedSearch(notice.title).replace(/\s+/g, '');
+        if (/개발행위허가/.test(source + title)
+            && (/전국/.test(source + title) || /\/svItemDet\.jsp$/i.test(url.pathname))) return false;
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 function isLandOpportunity(notice) {
@@ -271,7 +348,7 @@ function renderNotices() {
     const titleOnly = el('search-field').value === 'title';
     const showAll = el('show-all-notices').checked;
     const matches = notices.filter((notice) => {
-        if ((source && notice.source !== source) || (branch && noticeBranch(notice) !== branch)
+        if (!hasLocalNoticeOriginal(notice) || (source && notice.source !== source) || (branch && noticeBranch(notice) !== branch)
             || !noticeKindMatches(notice, kind) || !noticeDateMatches(notice.date, period, today)
             || (!showAll && !isLandOpportunity(notice))) return false;
         const fields = titleOnly ? [notice.title]
@@ -320,6 +397,13 @@ function renderNotices() {
                 map.textContent = '위치 미확인';
             }
             actions.append(map);
+            if (!notice.map_query && locationSearchUrl(notice, 'news')) {
+                const search = document.createElement('button');
+                search.type = 'button';
+                search.textContent = '근거로 위치 찾기';
+                search.onclick = () => openLocationSearch(notice);
+                actions.append(search);
+            }
         }
         if (typeof session === 'string' && (activeRole === 'master' || (groupAccessEnabled && activeRole)) && notice.id) {
             const button = document.createElement('button');

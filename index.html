@@ -43,7 +43,8 @@ dialog::backdrop { background: #2b170d80; }
 </style>
 <header>
 <h1>LV2 사업개발 대시보드</h1>
-<button id="shortcut" type="button">Windows 바탕화면 바로가기</button>
+<button id="shortcut" type="button">LV2 URL 복사</button>
+<input id="copy-url" type="url" aria-label="복사할 LV2 주소" readonly hidden>
 <p id="shortcut-status" role="status"></p>
 <details>
   <summary>휴대전화 홈 화면에 추가</summary>
@@ -75,7 +76,7 @@ dialog::backdrop { background: #2b170d80; }
   <label>공고 검색 <input id="search" type="search" placeholder="공고명·공고번호·사업 위치"></label>
   <label>검색 범위 <select id="search-field"><option value="">전체 항목</option><option value="title">공고 제목</option></select></label>
   <label>자료원 <select id="source"><option value="">전체</option></select></label>
-  <label>공고일 <select id="notice-period"><option value="">전체 기간</option><option value="1">오늘 게시</option><option value="7">최근 7일</option><option value="30">최근 30일</option></select></label>
+  <label>공고일 <select id="notice-period"><option value="">최근 1개월</option><option value="1">오늘 게시</option><option value="7">최근 7일</option></select></label>
   <label>공고 종류 <select id="notice-kind">
     <option value="">전체</option><option value="building">건축 인허가</option>
     <option value="development">개발행위허가</option><option value="compensation">보상·수용</option>
@@ -103,7 +104,23 @@ dialog::backdrop { background: #2b170d80; }
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-search"></script>
+<script type="module" src="./view.js?v=20261218-regional-notices"></script>
+<dialog id="location-dialog" aria-labelledby="location-title">
+  <h2 id="location-title">사업 위치 찾기</h2>
+  <p id="location-notice"></p>
+  <p class="notice-actions">
+    <a id="location-news" target="_blank" rel="noopener noreferrer">관련 기사 검색 ↗</a>
+    <a id="location-cafe" target="_blank" rel="noopener noreferrer">공개 카페 글 검색 ↗</a>
+  </p>
+  <form id="location-form">
+    <label for="location-evidence">같은 사업의 위치가 언급된 문장</label>
+    <p><textarea id="location-evidence" rows="4" maxlength="4000" required></textarea></p>
+    <button>지번·지명 찾기</button>
+  </form>
+  <p id="location-status" role="status"></p>
+  <ul id="location-candidates"></ul>
+  <form method="dialog"><button>닫기</button></form>
+</dialog>
 <dialog id="review-dialog" aria-labelledby="review-title">
   <form id="review-form">
     <h2 id="review-title">영업 검토</h2>
