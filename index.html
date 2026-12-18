@@ -91,6 +91,7 @@ dialog::backdrop { background: #2b170d80; }
 </section>
   <dialog id="management" aria-labelledby="management-title">
     <h2 id="management-title">사용자 승인 관리</h2>
+    <p>최대 30명 · 마스터 3명 · 일반 사용자 27명</p>
     <form id="add">
       <label>업무 이메일 <input id="reader" type="email" required></label>
       <label id="reader-group-field" hidden>소속 <select id="reader-group" disabled></select></label>
@@ -100,7 +101,7 @@ dialog::backdrop { background: #2b170d80; }
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-member-groups"></script>
+<script type="module" src="./view.js?v=20261218-member-limit-30"></script>
 <dialog id="location-dialog" aria-labelledby="location-title">
   <h2 id="location-title">사업 위치 찾기</h2>
   <p id="location-notice"></p>

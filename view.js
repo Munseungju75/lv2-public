@@ -269,7 +269,7 @@ async function changeReader(address, enabled, group, moving = false) {
             : enabled ? '일반 사용자 목록에 등록했습니다.' : '접속권을 회수했습니다.';
         return true;
     } catch {
-        if (token === session) el('management-status').textContent = '권한 또는 일반 사용자 정원(17명)을 확인하세요.';
+        if (token === session) el('management-status').textContent = '권한 또는 일반 사용자 정원(27명)을 확인하세요.';
         return false;
     }
 }
