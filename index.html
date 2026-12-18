@@ -45,6 +45,10 @@ a { color: #752920; text-underline-offset: .2em; }
 #members { list-style: none; padding: 0; }
 #members li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .5rem 0; border-bottom: 1px solid #ecdcd2; }
 .member-email { flex: 1 1 12rem; overflow-wrap: anywhere; }
+#reviewed-notices { margin-top: 1.5rem; border-top: 1px solid #ecdcd2; }
+#reviewed-list, #review-entries { padding-inline-start: 1.25rem; }
+#reviewed-list li, #review-entries li { margin-block: .45rem; overflow-wrap: anywhere; }
+#reviewed-list button, #review-entries button { margin-inline-start: .5rem; }
 #pagination { justify-content: center; }
 dialog { width: min(36rem, calc(100% - 2rem)); max-height: 85vh; border: 1px solid #d7bbb0; border-radius: 1rem; color: inherit; }
 dialog::backdrop { background: #2b170d80; }
@@ -93,6 +97,11 @@ dialog::backdrop { background: #2b170d80; }
     <span id="page-number" aria-live="polite"></span>
     <button id="next" type="button">다음</button>
   </nav>
+  <section id="reviewed-notices" aria-labelledby="reviewed-title">
+    <h2 id="reviewed-title">영업 검토 공고 · 최근 6개월</h2>
+    <p id="reviewed-status" role="status"></p>
+    <ul id="reviewed-list"></ul>
+  </section>
 </section>
   <dialog id="management" aria-labelledby="management-title">
     <h2 id="management-title">사용자 승인 관리</h2>
@@ -107,7 +116,7 @@ dialog::backdrop { background: #2b170d80; }
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-notice-places-and-duplicates"></script>
+<script type="module" src="./view.js?v=20261218-review-management"></script>
 <dialog id="location-dialog" aria-labelledby="location-title">
   <h2 id="location-title">사업 위치 찾기</h2>
   <p id="location-notice"></p>

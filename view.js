@@ -191,6 +191,52 @@ function rpc(name, data = {}, token = session) {
     return request('/rest/v1/rpc/lv2_' + name, data, token);
 }
 
+function reviewRequest(name, data, token = session) {
+    if (typeof token === 'string') return rpc(name, data, token);
+    const credentials = { address: token.email };
+    if (name === 'manage_review') credentials.browser_key = browserReviewKey(token.email);
+    return request('/rest/v1/rpc/lv2_' + name, { ...data, ...credentials });
+}
+
+let reviewedSequence = 0;
+async function loadReviewedNotices(token = session) {
+    if (!token) return;
+    const sequence = ++reviewedSequence;
+    try {
+        const ids = new Set(await reviewRequest('reviewed_notices', {}, token));
+        if (sequence !== reviewedSequence || token !== session) return;
+        const saved = notices.filter((notice) => ids.has(notice.id));
+        const groups = groupMatchingNotices(saved);
+        el('reviewed-status').textContent = groups.length
+            ? `공고일 기준 ${groups.length}건` : '최근 6개월에 검토가 등록된 공고가 없습니다.';
+        el('reviewed-list').replaceChildren(...groups.map((group) => {
+            const row = document.createElement('li');
+            const notice = group[0];
+            row.append(`${notice.date} · ${notice.title} `);
+            if (/^https?:\/\//i.test(notice.url || '')) {
+                const link = document.createElement('a');
+                link.href = notice.url;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.textContent = '공식 원문';
+                row.append(link);
+            }
+            for (const original of group) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = group.length === 1 ? '영업 검토' : `영업 검토 · ${original.source}`;
+                button.onclick = () => openReview(original);
+                row.append(button);
+            }
+            return row;
+        }));
+    } catch {
+        if (sequence === reviewedSequence && token === session) {
+            el('reviewed-status').textContent = '검토 공고 목록을 불러오지 못했습니다.';
+        }
+    }
+}
+
 function clear(message, forget = true) {
     session = null;
     try {
@@ -206,6 +252,9 @@ function clear(message, forget = true) {
     el('open-management').hidden = true;
     el('management-status').textContent = '';
     el('notices').replaceChildren();
+    el('reviewed-list').replaceChildren();
+    el('reviewed-status').textContent = '';
+    reviewedSequence++;
     el('members').replaceChildren();
     memberGroupsAvailable = false;
     el('search').value = '';
@@ -642,6 +691,7 @@ async function load() {
     if (token !== session) return;
     el('login').hidden = true;
     el('dashboard').hidden = false;
+    void loadReviewedNotices(token);
 }
 
 async function openReview(notice) {
@@ -658,15 +708,26 @@ async function openReview(notice) {
     el('review-count').textContent = '';
     dialog.showModal();
     try {
-        const entries = await rpc('review_entries', { target_id: notice.id }, token);
+        const entries = await reviewRequest('manage_review', { target_id: notice.id, operation: 'read' }, token);
         if (current === review && token === session && renderReviewEntries(entries) > 0) markCurrentReview(notice.id);
     } catch (error) {
         if (current !== review || token !== session) return;
-        if (error.status !== 404 || typeof token !== 'string') {
-            el('review-status').textContent = error.status === 404
-                ? '공고 조회에서 저장 기능을 사용하려면 운영 설정을 적용해 주세요.'
-                : '기록을 불러오지 못했습니다. 공고 관할과 접속권을 확인하세요.';
+        if (error.status !== 404) {
+            el('review-status').textContent = '기록을 불러오지 못했습니다. 공고 관할과 접속권을 확인하세요.';
             return;
+        }
+        try {
+            const entries = await rpc('review_entries', { target_id: notice.id }, token);
+            if (current !== review || token !== session) return;
+            current.usePreviousReviewApi = true;
+            if (renderReviewEntries(entries) > 0) markCurrentReview(notice.id);
+            return;
+        } catch (fallbackError) {
+            if (current !== review || token !== session) return;
+            if (fallbackError.status !== 404 || typeof token !== 'string') {
+                el('review-status').textContent = '기록을 불러오지 못했습니다. 공고 관할과 접속권을 확인하세요.';
+                return;
+            }
         }
         current.legacy = true;
         try {
@@ -688,9 +749,33 @@ async function openReview(notice) {
 function renderReviewEntries(result) {
     const entries = Array.isArray(result) ? result : result.entries;
     const total = Array.isArray(result) ? result.length : result.total;
-    el('review-entries').replaceChildren(...entries.map(({ stage, memo, due, task }) => {
+    el('review-entries').replaceChildren(...entries.map(({ id, stage, memo, due, task }) => {
         const row = document.createElement('li');
         row.textContent = [stage, memo, due, task].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
+        if (id) {
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = '삭제';
+            remove.onclick = async () => {
+                const current = review;
+                if (!current || !window.confirm('이 영업 검토 기록을 삭제하시겠습니까?')) return;
+                remove.disabled = true;
+                try {
+                    const data = await reviewRequest('manage_review', {
+                        target_id: current.id, operation: 'delete', record_id: id,
+                    }, current.token);
+                    if (current !== review || current.token !== session) return;
+                    renderReviewEntries(data);
+                    el('review-status').textContent = '검토 기록을 삭제했습니다.';
+                    renderNotices();
+                    void loadReviewedNotices();
+                } catch {
+                    if (current === review) el('review-status').textContent = '검토를 삭제하지 못했습니다. 다시 열어 확인해 주세요.';
+                    remove.disabled = false;
+                }
+            };
+            row.append(' ', remove);
+        }
         return row;
     }));
     el('review-count').textContent = Array.isArray(result)
@@ -730,10 +815,15 @@ el('review-form').onsubmit = async (event) => {
             return;
         }
         current.submissionId ??= crypto.randomUUID();
-        const entries = await rpc('append_review', { ...entry, submission_id: current.submissionId }, current.token);
+        const entries = current.usePreviousReviewApi
+            ? await rpc('append_review', { ...entry, submission_id: current.submissionId }, current.token)
+            : await reviewRequest('manage_review', {
+                target_id: current.id, operation: 'append', fields: entry, submission_id: current.submissionId,
+            }, current.token);
         if (review !== current) return;
         current.submissionId = null;
         markCurrentReview(current.id);
+        void loadReviewedNotices();
         el('review-form').reset();
         if (renderReviewEntries(entries) < 5) el('review-status').textContent = '저장했습니다. 다음 검토를 작성할 수 있습니다.';
     } catch (error) {
@@ -882,6 +972,8 @@ async function checkAccess() {
         if (token !== session) return;
         if (role !== activeRole || group !== activeGroup || version !== snapshotVersion) {
             await load();
+        } else {
+            void loadReviewedNotices(token);
         }
         if (token === session && el('dashboard').hidden) {
             el('dashboard').hidden = false;
