@@ -162,6 +162,9 @@ function rpc(name, data = {}, token = session) {
     if (token && typeof token === 'object' && (name === 'read' || name === 'status')) {
         return request('/rest/v1/rpc/lv2_email_view', { address: token.email, status_only: name === 'status' });
     }
+    if (token && typeof token === 'object' && name === 'claim_notice_branch') {
+        return request('/rest/v1/rpc/lv2_email_claim_notice_branch', { ...data, address: token.email });
+    }
     return request('/rest/v1/rpc/lv2_' + name, data, token);
 }
 
@@ -256,7 +259,7 @@ function updateFilters() {
     select.replaceChildren(new Option('전체', ''), ...values.map((value) => new Option(value, value)));
     select.value = values.includes(current) ? current : '';
     const tabs = el('branch-tabs');
-    const visibleBranches = branches.includes(activeGroup) ? [activeGroup] : ['', ...branches, '기타'];
+    const visibleBranches = branches.includes(activeGroup) ? [activeGroup, '기타'] : ['', ...branches, '기타'];
     tabs.replaceChildren(...visibleBranches.map((branch) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -417,29 +420,43 @@ function renderNotices() {
                 actions.append(search);
             }
         }
-        if (typeof session === 'string' && activeRole === 'master' && notice.id && noticeBranch(notice) === '기타') {
+        if (session && activeRole && notice.id && noticeBranch(notice) === '기타') {
             const select = document.createElement('select');
             select.setAttribute('aria-label', `관할 지사 지정, ${notice.title}`);
             select.replaceChildren(new Option('관할 지사 선택', ''), ...branches.map((branch) => new Option(branch)));
             const save = document.createElement('button');
             save.type = 'button';
-            save.textContent = '지정';
+            save.textContent = '지사 지정';
             save.disabled = true;
             select.onchange = () => { save.disabled = !select.value; };
             const status = document.createElement('span');
             status.setAttribute('role', 'status');
             save.onclick = async () => {
+                const token = session;
+                const branch = select.value;
                 save.disabled = true;
                 select.disabled = true;
                 try {
-                    await rpc('assign_notice_branch', { target_id: notice.id, new_branch: select.value });
-                    await load();
-                    el('status').textContent = `${notice.title}의 관할을 ${select.value}(으)로 지정했습니다.`;
-                } catch {
-                    status.textContent = '관할 지사 반영을 확인하지 못했습니다. 목록을 새로고침해 주세요.';
+                    await rpc('claim_notice_branch', { target_id: notice.id, new_branch: branch }, token);
+                } catch (error) {
+                    if (session !== token) return;
+                    if (error.status === 409) {
+                        await load().catch(() => {});
+                        el('status').textContent = '다른 사용자가 먼저 지정했습니다.';
+                        return;
+                    }
+                    status.textContent = error.status === 404
+                        ? '지사 지정 기능의 운영 설정을 확인해 주세요.'
+                        : '지사 지정을 저장하지 못했습니다. 다시 시도해 주세요.';
                     select.disabled = false;
                     save.disabled = false;
+                    return;
                 }
+                if (session !== token) return;
+                el('status').textContent = `${notice.title}의 관할을 ${branch}(으)로 지정했습니다.`;
+                await load().catch(() => {
+                    status.textContent = '저장했습니다. 목록을 새로고침해 주세요.';
+                });
             };
             actions.append(select, save, status);
         }
