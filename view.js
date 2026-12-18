@@ -13,6 +13,7 @@ let selectedBranch = '';
 const branches = ['남부지사', '중부지사', '동부지사', '기장지사', '울산지사'];
 const accessGroups = ['본부', ...branches];
 let activeGroup;
+let memberGroupsAvailable = false;
 
 function groupOptions(selected = '') {
     return [new Option('소속 지정', '', false, selected === ''),
@@ -20,9 +21,6 @@ function groupOptions(selected = '') {
 }
 
 el('reader-group').replaceChildren(...groupOptions());
-el('reader-group-field').hidden = !groupAccessEnabled;
-el('reader-group').disabled = !groupAccessEnabled;
-el('reader-group').required = groupAccessEnabled;
 
 function noticeBranch(notice) {
     return branches.includes(notice.branch) ? notice.branch : '기타';
@@ -182,6 +180,7 @@ function clear(message, forget = true) {
     el('management-status').textContent = '';
     el('notices').replaceChildren();
     el('members').replaceChildren();
+    memberGroupsAvailable = false;
     el('search').value = '';
     el('notice-kind').value = '';
     el('notice-period').value = '';
@@ -202,37 +201,59 @@ function clear(message, forget = true) {
 }
 
 async function readMembers(token) {
-    const members = await rpc(groupAccessEnabled ? 'group_members' : 'members', {}, token);
+    let members;
+    let grouped = true;
+    try {
+        members = await rpc('group_members', {}, token);
+    } catch (error) {
+        if (error.status !== 404) throw error;
+        grouped = false;
+        members = await rpc('members', {}, token);
+    }
     if (token !== session) return;
+    memberGroupsAvailable = grouped;
+    el('reader-group-field').hidden = !grouped;
+    el('reader-group').disabled = !grouped;
+    el('reader-group').required = grouped;
     el('members').replaceChildren(...members.map(({ email, access_group: group }) => {
         const row = document.createElement('li');
         const move = document.createElement('select');
         move.setAttribute('aria-label', `${email} 소속 변경`);
         move.replaceChildren(...groupOptions(group || ''));
+        move.options[0].textContent = '소속 미지정';
         move.options[0].disabled = true;
-        move.onchange = async () => {
+        const saveGroup = document.createElement('button');
+        saveGroup.type = 'button';
+        saveGroup.textContent = '소속 저장';
+        saveGroup.disabled = true;
+        move.onchange = () => { saveGroup.disabled = !move.value || move.value === group; };
+        saveGroup.onclick = async () => {
             move.disabled = true;
-            if (!await changeReader(email, true, move.value)) {
-                move.value = group || '';
+            saveGroup.disabled = true;
+            if (!await changeReader(email, true, move.value, true)) {
                 move.disabled = false;
+                saveGroup.disabled = false;
             }
         };
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = '접속권 회수';
         button.onclick = () => changeReader(email, false);
-        row.append(email + ' ');
-        if (groupAccessEnabled) row.append(move, ' ');
+        const identity = document.createElement('span');
+        identity.className = 'member-email';
+        identity.textContent = email;
+        row.append(identity);
+        if (grouped) row.append(move, saveGroup);
         row.append(button);
         return row;
     }));
     return members;
 }
 
-async function changeReader(address, enabled, group) {
+async function changeReader(address, enabled, group, moving = false) {
     const token = session;
     try {
-        if (enabled && groupAccessEnabled) {
+        if (enabled && memberGroupsAvailable) {
             await rpc('assign_reader', { address, new_group: group }, token);
         } else {
             await rpc('set_reader', { address, enabled }, token);
@@ -241,9 +262,11 @@ async function changeReader(address, enabled, group) {
         if (token !== session) return false;
         if (enabled && !members.some(({ email }) => email === address.trim().toLowerCase())) {
             el('management-status').textContent = '목록에 추가되지 않았습니다. 마스터로 이미 등록된 이메일인지 확인하세요.';
-        } else {
-            el('management-status').textContent = enabled ? '일반 사용자 목록에 등록했습니다.' : '접속권을 회수했습니다.';
+            return false;
         }
+        el('management-status').textContent = moving
+            ? `소속을 ${group}(으)로 변경했습니다.`
+            : enabled ? '일반 사용자 목록에 등록했습니다.' : '접속권을 회수했습니다.';
         return true;
     } catch {
         if (token === session) el('management-status').textContent = '권한 또는 일반 사용자 정원(17명)을 확인하세요.';
@@ -460,7 +483,7 @@ function renderNotices() {
             };
             actions.append(select, save, status);
         }
-        if (typeof session === 'string' && (activeRole === 'master' || (groupAccessEnabled && activeRole)) && notice.id) {
+        if (typeof session === 'string' && (activeRole === 'master' || ((groupAccessEnabled || activeGroup) && activeRole)) && notice.id) {
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = '영업 검토';
@@ -491,7 +514,7 @@ async function load() {
         renderNotices();
     }
     el('open-management').hidden = role !== 'master';
-    el('review-login').hidden = !groupAccessEnabled || typeof token === 'string';
+    el('review-login').hidden = !(groupAccessEnabled || group) || typeof token === 'string';
     if (role !== 'master') el('management').close();
     if (token !== session) return;
     el('login').hidden = true;
@@ -633,10 +656,17 @@ el('clear-filters').onclick = () => {
 el('open-management').onclick = async () => {
     if (activeRole !== 'master') return;
     el('management-status').textContent = '목록을 불러오는 중입니다.';
+    el('add').hidden = true;
+    el('members').replaceChildren();
     el('management').showModal();
     try {
         await readMembers(session);
-        if (el('management').open) el('management-status').textContent = '';
+        if (el('management').open && activeRole === 'master') {
+            el('add').hidden = false;
+            el('management-status').textContent = memberGroupsAvailable
+                ? '마스터의 소속은 본부입니다. 기존 소속 미지정 계정은 지정할 때까지 종전 범위로 조회합니다.'
+                : '소속을 표시하려면 Supabase에 사용자 소속 설정을 적용해 주세요.';
+        }
     } catch {
         if (el('management').open) el('management-status').textContent = '사용자 목록을 불러오지 못했습니다.';
     }
