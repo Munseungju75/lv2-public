@@ -402,6 +402,34 @@ function isLandOpportunity(notice) {
         || /지적|측량|토지개발|개발행위|도시개발|도시(?:관리|군관리)?계획|지구단위계획|택지|산업단지|재개발|재건축|도시재생|공공주택|주택건설사업계획|정비구역|토지수용|토지세목|편입토지|사업인정|지형도면|실시계획|공원조성계획|공간정보|디지털트윈/.test(title);
 }
 
+function markReviewed(button) {
+    button.dataset.reviewed = '';
+    button.setAttribute('aria-label', '영업 검토, 저장 기록 있음');
+}
+
+function markCurrentReview(id) {
+    for (const button of el('notices').querySelectorAll('.review-action')) {
+        if (button.dataset.noticeId === id) markReviewed(button);
+    }
+}
+
+async function loadReviewMarkers(buttons, token) {
+    if (!token || !buttons.size) return;
+    const data = { target_ids: [...buttons.keys()] };
+    try {
+        const ids = typeof token === 'string'
+            ? await rpc('review_markers', data, token)
+            : await request('/rest/v1/rpc/lv2_review_markers', { ...data, address: token.email });
+        if (session !== token) return;
+        for (const id of ids) {
+            const button = buttons.get(id);
+            if (button?.isConnected) markReviewed(button);
+        }
+    } catch {
+        // The review dialog remains available if marker data cannot be loaded.
+    }
+}
+
 function renderNotices() {
     const terms = searchTerms(el('search').value);
     const source = el('source').value;
@@ -428,6 +456,7 @@ function renderNotices() {
     el('previous').disabled = pageIndex === 0;
     el('next').disabled = pageIndex === pageCount - 1;
     const start = pageIndex * pageSize;
+    const reviewButtons = new Map();
     el('notices').replaceChildren(...matches.slice(start, start + pageSize).map((notice) => {
         const row = document.createElement('li');
         const meta = document.createElement('div');
@@ -520,12 +549,15 @@ function renderNotices() {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'review-action';
+            button.dataset.noticeId = notice.id;
+            reviewButtons.set(notice.id, button);
             button.textContent = '영업 검토';
             button.onclick = () => openReview(notice);
             actions.append(button);
         }
         return row;
     }));
+    void loadReviewMarkers(reviewButtons, session);
 }
 
 async function load() {
@@ -569,7 +601,7 @@ async function openReview(notice) {
     dialog.showModal();
     try {
         const entries = await rpc('review_entries', { target_id: notice.id }, token);
-        if (current === review && token === session) renderReviewEntries(entries);
+        if (current === review && token === session && renderReviewEntries(entries) > 0) markCurrentReview(notice.id);
     } catch (error) {
         if (current !== review || token !== session) return;
         if (error.status !== 404 || typeof token !== 'string') {
@@ -629,6 +661,7 @@ el('review-form').onsubmit = async (event) => {
             const record = await rpc('save_review', { ...entry, base_revision: current.revision }, current.token);
             if (review !== current) return;
             current.revision = record.revision;
+            markCurrentReview(current.id);
             el('review-status').textContent = '영업 검토를 저장했습니다.';
             save.disabled = false;
             return;
@@ -642,6 +675,7 @@ el('review-form').onsubmit = async (event) => {
         const entries = await rpc('append_review', { ...entry, submission_id: current.submissionId }, current.token);
         if (review !== current) return;
         current.submissionId = null;
+        markCurrentReview(current.id);
         el('review-form').reset();
         if (renderReviewEntries(entries) < 5) el('review-status').textContent = '저장했습니다. 다음 검토를 작성할 수 있습니다.';
     } catch (error) {

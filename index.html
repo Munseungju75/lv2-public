@@ -23,6 +23,9 @@ input, select, textarea, button { font: inherit; padding: .45rem .7rem; border-r
 input, select, textarea { border: 1px solid #d7bbb0; background: white; color: inherit; max-width: 100%; }
 button { background: #fff; color: #752920; border: 1px solid #d7bbb0; cursor: pointer; }
 button:hover { background: #f8e9e1; }
+#send #master-login { background: #45434a; border-color: #45434a; font-size: .88rem; padding: .42rem .62rem; }
+#send #master-login:hover { background: #343238; border-color: #343238; }
+.review-action[data-reviewed]::after { content: ""; display: inline-block; width: .48rem; height: .48rem; margin-left: .4rem; border-radius: 50%; background: #b82232; vertical-align: .09em; }
 button.review-action { background: #fae5cd; border-color: #d7a36d; color: #713b19; }
 button.review-action:hover { background: #f5d8b5; border-color: #bc844e; }
 button.review-action:focus-visible { outline: 2px solid #975425; outline-offset: 2px; }
@@ -104,7 +107,7 @@ dialog::backdrop { background: #2b170d80; }
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-email-review-direct-v2"></script>
+<script type="module" src="./view.js?v=20261218-review-markers"></script>
 <dialog id="location-dialog" aria-labelledby="location-title">
   <h2 id="location-title">사업 위치 찾기</h2>
   <p id="location-notice"></p>
