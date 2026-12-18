@@ -489,11 +489,11 @@ function renderNotices() {
             };
             actions.append(select, save, status);
         }
-        if (typeof session === 'string' && (activeRole === 'master' || ((groupAccessEnabled || activeGroup) && activeRole)) && notice.id) {
+        if (session && activeRole && notice.id && (!branches.includes(activeGroup) || noticeBranch(notice) === activeGroup)) {
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = '영업 검토';
-            button.onclick = () => openReview(notice);
+            button.onclick = () => typeof session === 'string' ? openReview(notice) : el('review-login').click();
             actions.append(button);
         }
         return row;
@@ -531,26 +531,50 @@ async function openReview(notice) {
     const token = session;
     const dialog = el('review-dialog');
     if (dialog.open || typeof token !== 'string' || !activeRole) return;
-    const current = { id: notice.id, token, revision: 0 };
+    const current = { id: notice.id, token, revision: 0, legacy: false, submissionId: null };
     review = current;
     el('review-notice').textContent = notice.title;
     el('review-status').textContent = '기록을 불러오는 중입니다.';
     el('review-save').disabled = true;
     el('review-form').reset();
+    el('review-entries').replaceChildren();
+    el('review-count').textContent = '';
     dialog.showModal();
     try {
-        const record = await rpc('review', { target_id: notice.id }, token);
+        const entries = await rpc('review_entries', { target_id: notice.id }, token);
+        if (current === review && token === session) renderReviewEntries(entries);
+    } catch (error) {
         if (current !== review || token !== session) return;
-        current.revision = record?.revision ?? 0;
-        el('review-stage').value = record?.stage ?? '미검토';
-        el('review-memo').value = record?.memo ?? '';
-        el('review-due').value = record?.due ?? '';
-        el('review-task').value = record?.task ?? '';
-        el('review-status').textContent = '';
-        el('review-save').disabled = false;
-    } catch {
-        if (current === review) el('review-status').textContent = '기록을 불러오지 못했습니다.';
+        if (error.status !== 404) {
+            el('review-status').textContent = '기록을 불러오지 못했습니다. 공고 관할과 접속권을 확인하세요.';
+            return;
+        }
+        current.legacy = true;
+        try {
+            const record = await rpc('review', { target_id: notice.id }, token);
+            if (current !== review || token !== session) return;
+            current.revision = record?.revision ?? 0;
+            el('review-stage').value = record?.stage ?? '미검토';
+            el('review-memo').value = record?.memo ?? '';
+            el('review-due').value = record?.due ?? '';
+            el('review-task').value = record?.task ?? '';
+            el('review-status').textContent = '';
+            el('review-save').disabled = false;
+        } catch {
+            if (current === review) el('review-status').textContent = '기록을 불러오지 못했습니다.';
+        }
     }
+}
+
+function renderReviewEntries(entries) {
+    el('review-entries').replaceChildren(...entries.map(({ stage, memo, due, task }) => {
+        const row = document.createElement('li');
+        row.textContent = [stage, memo, due, task].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
+        return row;
+    }));
+    el('review-count').textContent = `저장된 검토 ${entries.length}건 / 5건`;
+    el('review-save').disabled = entries.length >= 5;
+    el('review-status').textContent = entries.length >= 5 ? '공고당 최대 5건까지 저장할 수 있습니다.' : '';
 }
 
 el('review-form').onsubmit = async (event) => {
@@ -560,22 +584,37 @@ el('review-form').onsubmit = async (event) => {
     const save = el('review-save');
     save.disabled = true;
     try {
-        const record = await rpc('save_review', {
+        const entry = {
             target_id: current.id,
             new_stage: el('review-stage').value,
-            new_memo: el('review-memo').value,
+            new_memo: el('review-memo').value.trim(),
             new_due: el('review-due').value || null,
-            new_task: el('review-task').value,
-            base_revision: current.revision,
-        }, current.token);
+            new_task: el('review-task').value.trim(),
+        };
+        if (current.legacy) {
+            const record = await rpc('save_review', { ...entry, base_revision: current.revision }, current.token);
+            if (review !== current) return;
+            current.revision = record.revision;
+            el('review-status').textContent = '영업 검토를 저장했습니다.';
+            save.disabled = false;
+            return;
+        }
+        if (entry.new_stage === '미검토' && !entry.new_memo && !entry.new_due && !entry.new_task) {
+            el('review-status').textContent = '검토 내용 또는 후속 일정을 입력하세요.';
+            save.disabled = false;
+            return;
+        }
+        current.submissionId ??= crypto.randomUUID();
+        const entries = await rpc('append_review', { ...entry, submission_id: current.submissionId }, current.token);
         if (review !== current) return;
-        current.revision = record.revision;
-        el('review-status').textContent = '영업 검토를 저장했습니다.';
-        save.disabled = false;
+        current.submissionId = null;
+        el('review-form').reset();
+        renderReviewEntries(entries);
+        if (entries.length < 5) el('review-status').textContent = '저장했습니다. 다음 검토를 작성할 수 있습니다.';
     } catch (error) {
         if (review !== current) return;
         el('review-status').textContent = error.status === 409
-            ? '다른 담당자가 먼저 저장했습니다. 입력 내용을 복사한 뒤 창을 다시 열어 주세요.'
+            ? '다른 담당자의 저장으로 기록이 변경됐습니다. 입력 내용을 복사한 뒤 창을 다시 열어 주세요.'
             : '저장하지 못했습니다. 연결 상태와 접속권을 확인하세요.';
         save.disabled = error.status === 409;
     }
