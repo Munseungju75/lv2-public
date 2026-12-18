@@ -380,7 +380,8 @@ function renderNotices() {
         row.append(meta, title);
         if (!notice.is_building && notice.map_query) {
             const address = document.createElement('div');
-            address.textContent = `사업 소재지 ${notice.map_query}`;
+            const label = notice.map_kind === 'title_landmark' ? '시설명으로 위치 검색' : '사업 소재지';
+            address.textContent = `${label} ${notice.map_query}`;
             row.append(address);
         }
         const actions = document.createElement('div');
