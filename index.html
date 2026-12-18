@@ -104,7 +104,7 @@ dialog::backdrop { background: #2b170d80; }
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-in-place-review"></script>
+<script type="module" src="./view.js?v=20261218-email-review-direct"></script>
 <dialog id="location-dialog" aria-labelledby="location-title">
   <h2 id="location-title">사업 위치 찾기</h2>
   <p id="location-notice"></p>
@@ -125,11 +125,6 @@ dialog::backdrop { background: #2b170d80; }
   <form id="review-form">
     <h2 id="review-title">영업 검토</h2>
     <p id="review-notice"></p>
-    <section id="review-sign-in" hidden>
-      <p>영업 기록을 열려면 업무 이메일을 확인해 주세요. 받은 링크를 열면 이 공고의 영업 검토가 열립니다.</p>
-      <button id="review-send-link" type="button">업무 이메일 확인 링크 보내기</button>
-    </section>
-    <div id="review-fields">
     <p><label>검토 단계 <select id="review-stage">
       <option>미검토</option><option>검토중</option><option>접촉예정</option>
       <option>접촉완료</option><option>제안</option><option>수주</option><option>종료</option>
@@ -137,7 +132,6 @@ dialog::backdrop { background: #2b170d80; }
     <p><label>메모 <textarea id="review-memo" maxlength="2000"></textarea></label></p>
     <p><label>후속 일정 <input id="review-due" type="date"></label></p>
     <p><label>후속 조치 <input id="review-task" maxlength="500"></label></p>
-    </div>
     <p id="review-status" role="status"></p>
     <button id="review-save">저장</button>
     <button id="review-close" type="button">닫기</button>
