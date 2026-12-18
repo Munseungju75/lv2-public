@@ -377,9 +377,15 @@ function renderNotices() {
         const title = document.createElement('h3');
         title.className = 'notice-title';
         title.textContent = notice.title;
+        row.append(meta, title);
+        if (!notice.is_building && notice.map_query) {
+            const address = document.createElement('div');
+            address.textContent = `사업 소재지 ${notice.map_query}`;
+            row.append(address);
+        }
         const actions = document.createElement('div');
         actions.className = 'notice-actions';
-        row.append(meta, title, actions);
+        row.append(actions);
         if (notice.url && /^https?:\/\//i.test(notice.url)) {
             const link = document.createElement('a');
             link.href = notice.url;
