@@ -25,7 +25,7 @@ el('reader-group').disabled = !groupAccessEnabled;
 el('reader-group').required = groupAccessEnabled;
 
 function noticeBranch(notice) {
-    return branches.includes(notice.branch) ? notice.branch : '기타';
+    return branches.includes(notice.branch) ? notice.branch : '관할 미확인';
 }
 
 function locationCity(notice) {
@@ -312,7 +312,6 @@ function noticeDateMatches(date, period, today) {
 }
 
 function hasLocalNoticeOriginal(notice) {
-    if (!branches.includes(notice.branch)) return false;
     try {
         const url = new URL(notice.url);
         if (!['https:', 'http:'].includes(url.protocol)) return false;
@@ -320,7 +319,13 @@ function hasLocalNoticeOriginal(notice) {
         const title = normalizedSearch(notice.title).replace(/\s+/g, '');
         if (/개발행위허가/.test(source + title)
             && (/전국/.test(source + title) || /\/svItemDet\.jsp$/i.test(url.pathname))) return false;
-        return true;
+        if (branches.includes(notice.branch)) return true;
+        // Keep unassigned notices only when the link identifies a specific official record.
+        const path = url.pathname;
+        return /\/transfer\/notice\/\d+\.ulsan$/i.test(path)
+            || (/\/gvGosiDet\.jsp$/i.test(path) && Boolean(url.searchParams.get('seq')))
+            || (/\/OfrAction\.do$/i.test(path) && Boolean(url.searchParams.get('not_ancmt_mgt_no')))
+            || (/OrderPlanDetailCmd\.dev$/i.test(path) && Boolean(url.searchParams.get('odrplanNum')));
     } catch {
         return false;
     }
@@ -430,7 +435,7 @@ async function load() {
         notices = [...(snapshot?.notices || [])].sort((left, right) =>
             (right.date || '').localeCompare(left.date || ''));
         el('summary').textContent = snapshot
-            ? `자료 반영 ${new Date(version).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} · ${notices.length}건`
+            ? `자료 반영 ${new Date(version).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} · 저장 공고 ${notices.length}건`
             : '반영된 공고가 없습니다.';
         updateFilters();
         renderNotices();
