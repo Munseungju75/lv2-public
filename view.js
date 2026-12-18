@@ -25,7 +25,7 @@ el('reader-group').disabled = !groupAccessEnabled;
 el('reader-group').required = groupAccessEnabled;
 
 function noticeBranch(notice) {
-    return branches.includes(notice.branch) ? notice.branch : '관할 미확인';
+    return branches.includes(notice.branch) ? notice.branch : '기타';
 }
 
 function locationCity(notice) {
@@ -256,7 +256,7 @@ function updateFilters() {
     select.replaceChildren(new Option('전체', ''), ...values.map((value) => new Option(value, value)));
     select.value = values.includes(current) ? current : '';
     const tabs = el('branch-tabs');
-    const visibleBranches = branches.includes(activeGroup) ? [activeGroup] : ['', ...branches];
+    const visibleBranches = branches.includes(activeGroup) ? [activeGroup] : ['', ...branches, '기타'];
     tabs.replaceChildren(...visibleBranches.map((branch) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -409,6 +409,32 @@ function renderNotices() {
                 search.onclick = () => openLocationSearch(notice);
                 actions.append(search);
             }
+        }
+        if (typeof session === 'string' && activeRole === 'master' && notice.id && noticeBranch(notice) === '기타') {
+            const select = document.createElement('select');
+            select.setAttribute('aria-label', `관할 지사 지정, ${notice.title}`);
+            select.replaceChildren(new Option('관할 지사 선택', ''), ...branches.map((branch) => new Option(branch)));
+            const save = document.createElement('button');
+            save.type = 'button';
+            save.textContent = '지정';
+            save.disabled = true;
+            select.onchange = () => { save.disabled = !select.value; };
+            const status = document.createElement('span');
+            status.setAttribute('role', 'status');
+            save.onclick = async () => {
+                save.disabled = true;
+                select.disabled = true;
+                try {
+                    await rpc('assign_notice_branch', { target_id: notice.id, new_branch: select.value });
+                    await load();
+                    el('status').textContent = `${notice.title}의 관할을 ${select.value}(으)로 지정했습니다.`;
+                } catch {
+                    status.textContent = '관할 지사 반영을 확인하지 못했습니다. 목록을 새로고침해 주세요.';
+                    select.disabled = false;
+                    save.disabled = false;
+                }
+            };
+            actions.append(select, save, status);
         }
         if (typeof session === 'string' && (activeRole === 'master' || (groupAccessEnabled && activeRole)) && notice.id) {
             const button = document.createElement('button');
