@@ -215,7 +215,13 @@ async function readMembers(token) {
     el('reader-group-field').hidden = !grouped;
     el('reader-group').disabled = !grouped;
     el('reader-group').required = grouped;
-    el('members').replaceChildren(...members.map(({ email, access_group: group }) => {
+    el('member-count').textContent = `등록 일반 사용자 ${members.length}명 / 27명`;
+    const groupOrder = new Map(accessGroups.map((group, index) => [group, index]));
+    const sortedMembers = [...members].sort((left, right) =>
+        (groupOrder.get(left.access_group) ?? accessGroups.length)
+        - (groupOrder.get(right.access_group) ?? accessGroups.length)
+        || left.email.localeCompare(right.email, 'ko'));
+    el('members').replaceChildren(...sortedMembers.map(({ email, access_group: group }) => {
         const row = document.createElement('li');
         const move = document.createElement('select');
         move.setAttribute('aria-label', `${email} 소속 변경`);
@@ -657,6 +663,7 @@ el('open-management').onclick = async () => {
     if (activeRole !== 'master') return;
     el('management-status').textContent = '목록을 불러오는 중입니다.';
     el('add').hidden = true;
+    el('member-count').textContent = '';
     el('members').replaceChildren();
     el('management').showModal();
     try {

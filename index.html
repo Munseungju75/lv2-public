@@ -97,11 +97,12 @@ dialog::backdrop { background: #2b170d80; }
       <label id="reader-group-field" hidden>소속 <select id="reader-group" disabled></select></label>
       <button>추가</button>
     </form>
+    <p id="member-count" aria-live="polite"></p>
     <p id="management-status" role="status"></p>
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-member-limit-30"></script>
+<script type="module" src="./view.js?v=20261218-member-sort-count"></script>
 <dialog id="location-dialog" aria-labelledby="location-title">
   <h2 id="location-title">사업 위치 찾기</h2>
   <p id="location-notice"></p>
