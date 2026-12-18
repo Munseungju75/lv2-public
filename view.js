@@ -492,6 +492,7 @@ function renderNotices() {
         if (session && activeRole && notice.id && (!branches.includes(activeGroup) || noticeBranch(notice) === activeGroup)) {
             const button = document.createElement('button');
             button.type = 'button';
+            button.className = 'review-action';
             button.textContent = '영업 검토';
             button.onclick = () => typeof session === 'string' ? openReview(notice) : el('review-login').click();
             actions.append(button);
