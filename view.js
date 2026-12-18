@@ -430,6 +430,32 @@ async function loadReviewMarkers(buttons, token) {
     }
 }
 
+function titleMapQuery(notice) {
+    const city = locationCity(notice) || (['부산', '울산'].includes(notice.region) ? notice.region : '');
+    if (notice.is_building || !city) return '';
+    const title = notice.title.normalize('NFKC');
+    const district = notice.district ? ` ${notice.district}` : '';
+    const parcel = title.match(/(?:([가-힣]{1,7}[구군])\s+)?([가-힣0-9]{1,12}[동리])\s*((?:산\s*)?\d{1,5}(?:-\d{1,5})?)\s*(?:번지|일원)/u);
+    if (parcel) return `${city}${parcel[1] ? ' ' + parcel[1] : district} ${parcel[2]} ${parcel[3]}`;
+    if (/울산다운\s*2(?:\s*지구|\s*공공주택지구)/u.test(title)) return '울산 울산다운2 공공주택지구';
+    const site = title.match(/(?:^|[^가-힣0-9])([가-힣0-9·ㆍ-]{2,24}(?:수변공원|호수공원|공원|유원지|수목원|대학교(?:\s+[가-힣]+캠퍼스)?|산업단지|공단|\d+지구|대로|박물관|대공원|강|천))(?=$|[^가-힣0-9]|\s)/u);
+    return site ? `${city}${district} ${site[1]}` : '';
+}
+
+function groupMatchingNotices(notices) {
+    const groups = new Map();
+    for (const notice of notices) {
+        const title = normalizedSearch(notice.title).replace(/[\p{P}\s]/gu, '');
+        const key = title && notice.official_notice_key
+            ? [notice.official_notice_key, notice.date, title].join('|')
+            : notice.id || notice.url;
+        const group = groups.get(key);
+        if (group) group.push(notice);
+        else groups.set(key, [notice]);
+    }
+    return [...groups.values()];
+}
+
 function renderNotices() {
     const terms = searchTerms(el('search').value);
     const source = el('source').value;
@@ -439,15 +465,15 @@ function renderNotices() {
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
     const titleOnly = el('search-field').value === 'title';
     const showAll = el('show-all-notices').checked;
-    const matches = notices.filter((notice) => {
+    const matches = groupMatchingNotices(notices.filter((notice) => {
         if (!hasLocalNoticeOriginal(notice) || (source && notice.source !== source) || (branch && noticeBranch(notice) !== branch)
             || !noticeKindMatches(notice, kind) || !noticeDateMatches(notice.date, period, today)
             || (!showAll && !isLandOpportunity(notice))) return false;
         const fields = titleOnly ? [notice.title]
-            : [notice.title, notice.source, notice.branch, noticeBranch(notice), notice.map_query];
+            : [notice.title, notice.source, notice.branch, noticeBranch(notice), notice.map_query, titleMapQuery(notice), notice.official_notice_key];
         const searchFields = fields.map(normalizedSearch);
         return terms.every((term) => searchFields.some((field) => field.includes(term)));
-    });
+    }));
     const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
     pageIndex = Math.min(pageIndex, pageCount - 1);
     el('results').textContent = matches.length ? `검색 결과 ${matches.length}건 · 공고일 최신순` : '조건에 맞는 공고가 없습니다.';
@@ -457,19 +483,24 @@ function renderNotices() {
     el('next').disabled = pageIndex === pageCount - 1;
     const start = pageIndex * pageSize;
     const reviewButtons = new Map();
-    el('notices').replaceChildren(...matches.slice(start, start + pageSize).map((notice) => {
+    el('notices').replaceChildren(...matches.slice(start, start + pageSize).map((group) => {
+        const notice = group.find((item) => item.map_query) || group[0];
+        const building = group.some((item) => item.is_building);
+        const titleLocation = !building && !notice.map_query && titleMapQuery(notice);
+        const mapQuery = !building && (notice.map_query || titleLocation);
         const row = document.createElement('li');
         const meta = document.createElement('div');
         meta.className = 'notice-meta';
-        meta.textContent = [notice.date, notice.source, noticeBranch(notice), notice.is_building && '건축 인허가'].filter(Boolean).join(' · ');
+        meta.textContent = [notice.date, notice.source, noticeBranch(notice), building && '건축 인허가', notice.official_notice_key?.split('|').at(-1)].filter(Boolean).join(' · ');
         const title = document.createElement('h3');
         title.className = 'notice-title';
         title.textContent = notice.title;
         row.append(meta, title);
-        if (!notice.is_building && notice.map_query) {
+        if (mapQuery) {
             const address = document.createElement('div');
-            const label = notice.map_kind === 'title_landmark' ? '시설명으로 위치 검색' : '사업 소재지';
-            address.textContent = `${label} ${notice.map_query}`;
+            const label = titleLocation ? '제목의 지명으로 위치 검색'
+                : notice.map_kind === 'title_landmark' ? '시설명으로 위치 검색' : '사업 소재지';
+            address.textContent = `${label} ${mapQuery}`;
             row.append(address);
         }
         const actions = document.createElement('div');
@@ -483,21 +514,21 @@ function renderNotices() {
             link.rel = 'noopener noreferrer';
             actions.append(link);
         }
-        if (!notice.is_building) {
-            const map = document.createElement(notice.map_query ? 'a' : 'span');
-            map.className = notice.map_query ? 'map-action' : 'map-action map-unavailable';
-            if (notice.map_query) {
-                map.href = 'https://map.naver.com/p/search/' + encodeURIComponent(notice.map_query);
+        if (!building) {
+            const map = document.createElement(mapQuery ? 'a' : 'span');
+            map.className = mapQuery ? 'map-action' : 'map-action map-unavailable';
+            if (mapQuery) {
+                map.href = 'https://map.naver.com/p/search/' + encodeURIComponent(mapQuery);
                 map.target = '_blank';
                 map.rel = 'noopener noreferrer';
                 map.textContent = '위치 보기 ↗';
-                map.setAttribute('aria-label', `위치 보기, 네이버 지도에서 ${notice.map_query} 검색`);
-                map.title = notice.map_query;
+                map.setAttribute('aria-label', `위치 보기, 네이버 지도에서 ${mapQuery} 검색`);
+                map.title = mapQuery;
             } else {
                 map.textContent = '위치 미확인';
             }
             actions.append(map);
-            if (!notice.map_query && locationSearchUrl(notice, 'news')) {
+            if (!mapQuery && locationSearchUrl(notice, 'news')) {
                 const search = document.createElement('button');
                 search.type = 'button';
                 search.textContent = '근거로 위치 찾기';
@@ -554,6 +585,33 @@ function renderNotices() {
             button.textContent = '영업 검토';
             button.onclick = () => openReview(notice);
             actions.append(button);
+        }
+        if (group.length > 1) {
+            const copies = document.createElement('details');
+            const heading = document.createElement('summary');
+            heading.textContent = '같은 고시의 다른 원문·검토 기록';
+            copies.append(heading);
+            for (const copy of group) {
+                if (copy === notice) continue;
+                const line = document.createElement('p');
+                const link = document.createElement('a');
+                link.href = copy.url;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.textContent = copy.source + ' 원문';
+                line.append(link);
+                if (session && activeRole && copy.id && (!branches.includes(activeGroup) || noticeBranch(copy) === activeGroup)) {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'review-action';
+                    button.dataset.noticeId = copy.id;
+                    button.textContent = '영업 검토';
+                    button.onclick = () => openReview(copy);
+                    line.append(' ', button);
+                }
+                copies.append(line);
+            }
+            row.append(copies);
         }
         return row;
     }));
