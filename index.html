@@ -23,9 +23,9 @@ input, select, textarea, button { font: inherit; padding: .45rem .7rem; border-r
 input, select, textarea { border: 1px solid #d7bbb0; background: white; color: inherit; max-width: 100%; }
 button { background: #fff; color: #752920; border: 1px solid #d7bbb0; cursor: pointer; }
 button:hover { background: #f8e9e1; }
-button.review-action, #review-login { background: #fae5cd; border-color: #d7a36d; color: #713b19; }
-button.review-action:hover, #review-login:hover { background: #f5d8b5; border-color: #bc844e; }
-button.review-action:focus-visible, #review-login:focus-visible { outline: 2px solid #975425; outline-offset: 2px; }
+button.review-action { background: #fae5cd; border-color: #d7a36d; color: #713b19; }
+button.review-action:hover { background: #f5d8b5; border-color: #bc844e; }
+button.review-action:focus-visible { outline: 2px solid #975425; outline-offset: 2px; }
 button[aria-pressed="true"], #review-save, #add button, #send button { background: #752920; color: #fff; border-color: #752920; }
 button:disabled { opacity: .55; cursor: default; }
 a { color: #752920; text-underline-offset: .2em; }
@@ -66,7 +66,6 @@ dialog::backdrop { background: #2b170d80; }
   <p id="summary"></p>
   <div>
   <button id="open-management" type="button" hidden>사용자 승인 관리</button>
-  <button id="review-login" type="button" hidden>영업 검토 로그인</button>
   <button id="logout" type="button">로그아웃</button>
   </div>
   </div>
@@ -105,7 +104,7 @@ dialog::backdrop { background: #2b170d80; }
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-review-button"></script>
+<script type="module" src="./view.js?v=20261218-in-place-review"></script>
 <dialog id="location-dialog" aria-labelledby="location-title">
   <h2 id="location-title">사업 위치 찾기</h2>
   <p id="location-notice"></p>
@@ -126,6 +125,11 @@ dialog::backdrop { background: #2b170d80; }
   <form id="review-form">
     <h2 id="review-title">영업 검토</h2>
     <p id="review-notice"></p>
+    <section id="review-sign-in" hidden>
+      <p>영업 기록을 열려면 업무 이메일을 확인해 주세요. 받은 링크를 열면 이 공고의 영업 검토가 열립니다.</p>
+      <button id="review-send-link" type="button">업무 이메일 확인 링크 보내기</button>
+    </section>
+    <div id="review-fields">
     <p><label>검토 단계 <select id="review-stage">
       <option>미검토</option><option>검토중</option><option>접촉예정</option>
       <option>접촉완료</option><option>제안</option><option>수주</option><option>종료</option>
@@ -133,6 +137,7 @@ dialog::backdrop { background: #2b170d80; }
     <p><label>메모 <textarea id="review-memo" maxlength="2000"></textarea></label></p>
     <p><label>후속 일정 <input id="review-due" type="date"></label></p>
     <p><label>후속 조치 <input id="review-task" maxlength="500"></label></p>
+    </div>
     <p id="review-status" role="status"></p>
     <button id="review-save">저장</button>
     <button id="review-close" type="button">닫기</button>

@@ -5,6 +5,7 @@ const { projectUrl, publishableKey, emailViewEnabled = false, groupAccessEnabled
 el('direct-reader').hidden = !emailViewEnabled;
 let session = null;
 const sessionKey = 'lv2-session:' + projectUrl;
+const pendingReviewKey = sessionKey + ':pending-review';
 const pageSize = 30;
 let notices = [];
 let snapshotVersion;
@@ -137,6 +138,31 @@ function rememberedSession() {
     return null;
 }
 
+function sessionEmail(token) {
+    try {
+        const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        return JSON.parse(atob(payload)).email?.toLowerCase() || '';
+    } catch {
+        return '';
+    }
+}
+
+function resumePendingReview() {
+    try {
+        const pending = JSON.parse(localStorage.getItem(pendingReviewKey));
+        if (!pending || pending.expiresAt <= Date.now()) {
+            localStorage.removeItem(pendingReviewKey);
+            return;
+        }
+        if (pending.email !== sessionEmail(session)) return;
+        localStorage.removeItem(pendingReviewKey);
+        const notice = notices.find((item) => item.id === pending.id);
+        if (notice) void openReview(notice);
+    } catch {
+        // The notice can still be opened from the dashboard.
+    }
+}
+
 async function request(path, data, token) {
     const response = await fetch(projectUrl + path, {
         method: 'POST',
@@ -169,7 +195,10 @@ function rpc(name, data = {}, token = session) {
 function clear(message, forget = true) {
     session = null;
     try {
-        if (forget) localStorage.removeItem(sessionKey);
+        if (forget) {
+            localStorage.removeItem(sessionKey);
+            localStorage.removeItem(pendingReviewKey);
+        }
     } catch {
         // Browser storage may be unavailable.
     }
@@ -494,7 +523,7 @@ function renderNotices() {
             button.type = 'button';
             button.className = 'review-action';
             button.textContent = '영업 검토';
-            button.onclick = () => typeof session === 'string' ? openReview(notice) : el('review-login').click();
+            button.onclick = () => openReview(notice);
             actions.append(button);
         }
         return row;
@@ -521,7 +550,6 @@ async function load() {
         renderNotices();
     }
     el('open-management').hidden = role !== 'master';
-    el('review-login').hidden = !(groupAccessEnabled || group) || typeof token === 'string';
     if (role !== 'master') el('management').close();
     if (token !== session) return;
     el('login').hidden = true;
@@ -531,7 +559,12 @@ async function load() {
 async function openReview(notice) {
     const token = session;
     const dialog = el('review-dialog');
-    if (dialog.open || typeof token !== 'string' || !activeRole) return;
+    if (dialog.open || !token || !activeRole) return;
+    const needsVerification = typeof token !== 'string';
+    el('review-sign-in').hidden = !needsVerification;
+    el('review-fields').hidden = needsVerification;
+    el('review-save').hidden = needsVerification;
+    el('review-send-link').disabled = false;
     const current = { id: notice.id, token, revision: 0, legacy: false, submissionId: null };
     review = current;
     el('review-notice').textContent = notice.title;
@@ -541,6 +574,30 @@ async function openReview(notice) {
     el('review-entries').replaceChildren();
     el('review-count').textContent = '';
     dialog.showModal();
+    if (needsVerification) {
+        el('review-status').textContent = '';
+        el('review-send-link').onclick = async () => {
+            const send = el('review-send-link');
+            send.disabled = true;
+            try {
+                localStorage.setItem(pendingReviewKey, JSON.stringify({
+                    id: notice.id, email: token.email, expiresAt: Date.now() + 3600000,
+                }));
+            } catch {
+                // A browser that blocks storage still allows verification.
+            }
+            try {
+                await request('/auth/v1/otp', { email: token.email, create_user: true });
+                if (review === current) el('review-status').textContent = '업무 이메일로 보낸 링크를 열어 주세요.';
+            } catch {
+                if (review === current) {
+                    el('review-status').textContent = '링크를 보내지 못했습니다. 잠시 후 다시 시도해 주세요.';
+                    send.disabled = false;
+                }
+            }
+        };
+        return;
+    }
     try {
         const entries = await rpc('review_entries', { target_id: notice.id }, token);
         if (current === review && token === session) renderReviewEntries(entries);
@@ -581,7 +638,7 @@ function renderReviewEntries(entries) {
 el('review-form').onsubmit = async (event) => {
     event.preventDefault();
     const current = review;
-    if (!current || current.token !== session) return;
+    if (!current || current.token !== session || typeof current.token !== 'string') return;
     const save = el('review-save');
     save.disabled = true;
     try {
@@ -634,6 +691,17 @@ el('send').onsubmit = async (event) => {
     }
     const email = el('email').value.trim().toLowerCase();
     if (emailViewEnabled && event.submitter === el('direct-reader')) {
+        const verified = rememberedSession();
+        if (verified && sessionEmail(verified) === email) {
+            session = verified;
+            try {
+                await load();
+                if (session === verified) el('status').textContent = '';
+                return;
+            } catch {
+                if (session !== verified) return;
+            }
+        }
         const reader = { email };
         session = reader;
         try {
@@ -673,6 +741,7 @@ async function loginFromEmail() {
             const expiresAt = Number(params.get('expires_at')) * 1000;
             if (callback && expiresAt > Date.now()) remember(token, expiresAt);
             el('status').textContent = '';
+            resumePendingReview();
         }
     } catch {
         clear('로그인할 수 없습니다. 승인된 이메일로 새 링크를 요청하세요.');
@@ -733,12 +802,6 @@ el('add').onsubmit = async (event) => {
     }
 };
 el('logout').onclick = () => clear('로그아웃했습니다.');
-el('review-login').onclick = () => {
-    const address = session?.email ?? '';
-    clear('영업 검토를 시작하려면 업무 이메일로 로그인 링크를 받아 주세요.', false);
-    el('email').value = address;
-    el('master-login').focus();
-};
 window.addEventListener('storage', (event) => {
     if ((event.key === sessionKey || event.key === null) && typeof session === 'string' && rememberedSession() !== session) {
         clear('다른 탭에서 로그인 상태가 변경되었습니다. 다시 접속해 주세요.', false);
