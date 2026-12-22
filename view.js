@@ -1,5 +1,6 @@
 import * as config from './config.js?v=20261218-search';
 
+const reviewEnabled = false;
 const el = (id) => document.getElementById(id);
 const { projectUrl, publishableKey, emailViewEnabled = false, groupAccessEnabled = false } = config;
 el('direct-reader').hidden = !emailViewEnabled;
@@ -174,7 +175,7 @@ function reviewRequest(name, data, token = session) {
 
 let reviewedSequence = 0;
 async function loadReviewedNotices(token = session) {
-    if (!token) return;
+    if (!reviewEnabled || !token) return;
     const sequence = ++reviewedSequence;
     try {
         const ids = new Set(await reviewRequest('reviewed_notices', {}, token));
@@ -560,7 +561,7 @@ function renderNotices() {
                 actions.append(search);
             }
         }
-        if (session && activeRole && notice.id && noticeBranch(notice) === '기타') {
+        if (reviewEnabled && session && activeRole && notice.id && noticeBranch(notice) === '기타') {
             const select = document.createElement('select');
             select.setAttribute('aria-label', `관할 지사 지정, ${notice.title}`);
             select.replaceChildren(new Option('관할 지사 선택', ''), ...branches.map((branch) => new Option(branch)));
@@ -600,7 +601,7 @@ function renderNotices() {
             };
             actions.append(select, save, status);
         }
-        if (session && activeRole && notice.id && (!branches.includes(activeGroup) || noticeBranch(notice) === activeGroup)) {
+        if (reviewEnabled && session && activeRole && notice.id && (!branches.includes(activeGroup) || noticeBranch(notice) === activeGroup)) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'review-action';
@@ -624,7 +625,7 @@ function renderNotices() {
                 link.rel = 'noopener noreferrer';
                 link.textContent = copy.source + ' 원문';
                 line.append(link);
-                if (session && activeRole && copy.id && (!branches.includes(activeGroup) || noticeBranch(copy) === activeGroup)) {
+                if (reviewEnabled && session && activeRole && copy.id && (!branches.includes(activeGroup) || noticeBranch(copy) === activeGroup)) {
                     const button = document.createElement('button');
                     button.type = 'button';
                     button.className = 'review-action';
@@ -671,6 +672,7 @@ async function load() {
 }
 
 async function openReview(notice) {
+    if (!reviewEnabled) return;
     const token = session;
     const dialog = el('review-dialog');
     if (dialog.open || !token || !activeRole) return;
@@ -764,7 +766,7 @@ function renderReviewEntries(result) {
 el('review-form').onsubmit = async (event) => {
     event.preventDefault();
     const current = review;
-    if (!current || current.token !== session) return;
+    if (!reviewEnabled || !current || current.token !== session) return;
     const save = el('review-save');
     save.disabled = true;
     try {
