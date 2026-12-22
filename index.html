@@ -23,8 +23,8 @@ input, select, textarea, button { font: inherit; padding: .45rem .7rem; border-r
 input, select, textarea { border: 1px solid #d7bbb0; background: white; color: inherit; max-width: 100%; }
 button { background: #fff; color: #752920; border: 1px solid #d7bbb0; cursor: pointer; }
 button:hover { background: #f8e9e1; }
-#send #master-login { background: #45434a; border-color: #45434a; font-size: .88rem; padding: .42rem .62rem; }
-#send #master-login:hover { background: #343238; border-color: #343238; }
+#login #master-login { background: #45434a; border-color: #45434a; font-size: .88rem; padding: .42rem .62rem; }
+#login #master-login:hover { background: #343238; border-color: #343238; }
 .review-action[data-reviewed]::after { content: ""; display: inline-block; width: .48rem; height: .48rem; margin-left: .4rem; border-radius: 50%; background: #b82232; vertical-align: .09em; }
 button.review-action { background: #fae5cd; border-color: #d7a36d; color: #713b19; }
 button.review-action:hover { background: #f5d8b5; border-color: #bc844e; }
@@ -56,16 +56,17 @@ dialog::backdrop { background: #2b170d80; }
 </style>
 <header>
 <h1>LV2 사업개발 대시보드</h1>
-<button id="shortcut" type="button">LV2 URL 복사</button>
-<input id="copy-url" type="url" aria-label="복사할 LV2 주소" readonly hidden>
-<p id="shortcut-status" role="status"></p>
 </header>
 <p id="status" role="status"></p>
 <section id="login">
   <form id="send">
-    <label>승인된 업무 이메일 <input id="email" type="email" autocomplete="email" required></label>
+    <label>승인 아이디 <input id="reader-login" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9._+\-]+" required></label>
     <button id="direct-reader" hidden>공고 조회</button>
-    <button id="master-login" type="submit">관리자 로그인</button>
+    <button id="master-login" type="button" aria-expanded="false" aria-controls="admin-send">관리자 로그인</button>
+  </form>
+  <form id="admin-send" hidden>
+    <label>관리자 이메일 <input id="email" type="email" autocomplete="email" required></label>
+    <button type="submit">로그인 링크 받기</button>
   </form>
 </section>
 <section id="dashboard" hidden>
@@ -107,7 +108,7 @@ dialog::backdrop { background: #2b170d80; }
     <h2 id="management-title">사용자 승인 관리</h2>
     <p>최대 30명 · 마스터 3명 · 일반 사용자 27명</p>
     <form id="add">
-      <label>업무 이메일 <input id="reader" type="email" required></label>
+      <label>아이디 <input id="reader" type="text" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9._+\-]+" required></label>
       <label id="reader-group-field" hidden>소속 <select id="reader-group" disabled></select></label>
       <button>추가</button>
     </form>
@@ -116,7 +117,7 @@ dialog::backdrop { background: #2b170d80; }
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-review-management"></script>
+<script type="module" src="./view.js?v=20261218-reader-id-no-memo"></script>
 <dialog id="location-dialog" aria-labelledby="location-title">
   <h2 id="location-title">사업 위치 찾기</h2>
   <p id="location-notice"></p>
@@ -141,7 +142,6 @@ dialog::backdrop { background: #2b170d80; }
       <option>미검토</option><option>검토중</option><option>접촉예정</option>
       <option>접촉완료</option><option>제안</option><option>수주</option><option>종료</option>
     </select></label></p>
-    <p><label>메모 <textarea id="review-memo" maxlength="2000"></textarea></label></p>
     <p><label>후속 일정 <input id="review-due" type="date"></label></p>
     <p><label>후속 조치 <input id="review-task" maxlength="500"></label></p>
     <p id="review-status" role="status"></p>

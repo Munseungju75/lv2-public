@@ -102,23 +102,6 @@ let activeRole;
 let checkingAccess = false;
 let review;
 
-el('shortcut').onclick = async () => {
-    const page = new URL('./', window.location.href).href;
-    const feedback = el('shortcut-status');
-    const field = el('copy-url');
-    try {
-        await navigator.clipboard.writeText(page);
-        field.hidden = true;
-        feedback.textContent = 'LV2 주소를 복사했습니다.';
-    } catch {
-        field.value = page;
-        field.hidden = false;
-        field.focus();
-        field.select();
-        feedback.textContent = '선택된 주소를 복사해 주세요.';
-    }
-};
-
 function remember(token, expiresAt) {
     try {
         localStorage.setItem(sessionKey, JSON.stringify({ token, expiresAt }));
@@ -136,15 +119,6 @@ function rememberedSession() {
         // Browser storage may be unavailable.
     }
     return null;
-}
-
-function sessionEmail(token) {
-    try {
-        const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-        return JSON.parse(atob(payload)).email?.toLowerCase() || '';
-    } catch {
-        return '';
-    }
 }
 
 function browserReviewKey(email) {
@@ -298,9 +272,10 @@ async function readMembers(token) {
         - (groupOrder.get(right.access_group) ?? accessGroups.length)
         || left.email.localeCompare(right.email, 'ko'));
     el('members').replaceChildren(...sortedMembers.map(({ email, access_group: group }) => {
+        const id = email.replace(/@lx\.or\.kr$/i, '');
         const row = document.createElement('li');
         const move = document.createElement('select');
-        move.setAttribute('aria-label', `${email} 소속 변경`);
+        move.setAttribute('aria-label', `${id} 소속 변경`);
         move.replaceChildren(...groupOptions(group || ''));
         move.options[0].textContent = '소속 미지정';
         move.options[0].disabled = true;
@@ -323,7 +298,7 @@ async function readMembers(token) {
         button.onclick = () => changeReader(email, false);
         const identity = document.createElement('span');
         identity.className = 'member-email';
-        identity.textContent = email;
+        identity.textContent = id;
         row.append(identity);
         if (grouped) row.append(move, saveGroup);
         row.append(button);
@@ -342,7 +317,7 @@ async function changeReader(address, enabled, group, moving = false) {
         }
         const members = await readMembers(token);
         if (token !== session) return false;
-        if (enabled && !members.some(({ email }) => email === address.trim().toLowerCase())) {
+        if (enabled && !members.some(({ email }) => email.replace(/@lx\.or\.kr$/i, '') === address.trim().toLowerCase().replace(/@lx\.or\.kr$/i, ''))) {
             el('management-status').textContent = '목록에 추가되지 않았습니다. 마스터로 이미 등록된 이메일인지 확인하세요.';
             return false;
         }
@@ -351,7 +326,7 @@ async function changeReader(address, enabled, group, moving = false) {
             : enabled ? '일반 사용자 목록에 등록했습니다.' : '접속권을 회수했습니다.';
         return true;
     } catch {
-        if (token === session) el('management-status').textContent = '권한 또는 일반 사용자 정원(27명)을 확인하세요.';
+        if (token === session) el('management-status').textContent = '아이디 형식, 권한 또는 일반 사용자 정원(27명)을 확인하세요.';
         return false;
     }
 }
@@ -670,6 +645,7 @@ function renderNotices() {
 async function load() {
     const token = session;
     const { role, group, snapshot } = await rpc('read', {}, token);
+    if (typeof token === 'string' && role !== 'master') throw new Error('Administrator access required');
     if (token !== session) return;
     const version = snapshot?.updated_at ?? null;
     const accessChanged = role !== activeRole || group !== activeGroup;
@@ -735,8 +711,7 @@ async function openReview(notice) {
             if (current !== review || token !== session) return;
             current.revision = record?.revision ?? 0;
             el('review-stage').value = record?.stage ?? '미검토';
-            el('review-memo').value = record?.memo ?? '';
-            el('review-due').value = record?.due ?? '';
+                el('review-due').value = record?.due ?? '';
             el('review-task').value = record?.task ?? '';
             el('review-status').textContent = '';
             el('review-save').disabled = false;
@@ -749,9 +724,9 @@ async function openReview(notice) {
 function renderReviewEntries(result) {
     const entries = Array.isArray(result) ? result : result.entries;
     const total = Array.isArray(result) ? result.length : result.total;
-    el('review-entries').replaceChildren(...entries.map(({ id, stage, memo, due, task }) => {
+    el('review-entries').replaceChildren(...entries.map(({ id, stage, due, task }) => {
         const row = document.createElement('li');
-        row.textContent = [stage, memo, due, task].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
+        row.textContent = [stage, due, task].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
         if (id) {
             const remove = document.createElement('button');
             remove.type = 'button';
@@ -796,7 +771,7 @@ el('review-form').onsubmit = async (event) => {
         const entry = {
             target_id: current.id,
             new_stage: el('review-stage').value,
-            new_memo: el('review-memo').value.trim(),
+            new_memo: '',
             new_due: el('review-due').value || null,
             new_task: el('review-task').value.trim(),
         };
@@ -840,42 +815,48 @@ el('review-dialog').onclose = () => {
     el('review-form').reset();
 };
 
+const readerDomain = '@lx.or.kr';
+const readerIdPattern = /^[a-z0-9._+-]+$/;
+
+el('master-login').onclick = () => {
+    const form = el('admin-send');
+    form.hidden = !form.hidden;
+    el('master-login').setAttribute('aria-expanded', String(!form.hidden));
+    if (!form.hidden) el('email').focus();
+};
+
 el('send').onsubmit = async (event) => {
+    event.preventDefault();
+    if (!emailViewEnabled) return;
+    const id = el('reader-login').value.trim().toLowerCase();
+    if (!readerIdPattern.test(id)) {
+        el('status').textContent = '@lx.or.kr을 뺀 승인 아이디를 입력하세요.';
+        return;
+    }
+    const reader = { email: id + readerDomain };
+    session = reader;
+    try {
+        await load();
+        if (session === reader) el('status').textContent = '';
+    } catch (error) {
+        if (session === reader) {
+            clear(error.status === 401 || error.status === 403
+                ? '승인 목록에 등록된 아이디를 입력하세요.'
+                : '공고 조회에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.', false);
+        }
+    }
+};
+
+el('admin-send').onsubmit = async (event) => {
     event.preventDefault();
     if (!projectUrl || !publishableKey.startsWith('sb_publishable_')) {
         el('status').textContent = '접속 환경 설정이 필요합니다.';
         return;
     }
     const email = el('email').value.trim().toLowerCase();
-    if (emailViewEnabled && event.submitter === el('direct-reader')) {
-        const verified = rememberedSession();
-        if (verified && sessionEmail(verified) === email) {
-            session = verified;
-            try {
-                await load();
-                if (session === verified) el('status').textContent = '';
-                return;
-            } catch {
-                if (session !== verified) return;
-            }
-        }
-        const reader = { email };
-        session = reader;
-        try {
-            await load();
-            if (session === reader) el('status').textContent = '';
-        } catch (error) {
-            if (session === reader) {
-                clear(error.status === 401 || error.status === 403
-                    ? '승인 목록에 등록된 업무 이메일을 입력하세요.'
-                    : '공고 조회에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.', false);
-            }
-        }
-        return;
-    }
     try {
         await request('/auth/v1/otp', { email, create_user: true });
-        el('status').textContent = '업무 이메일로 받은 로그인 링크를 열어 주세요.';
+        el('status').textContent = '관리자 이메일로 받은 로그인 링크를 열어 주세요.';
     } catch {
         el('status').textContent = '링크를 요청할 수 없습니다. 등록 이메일과 발송 간격을 확인하세요.';
     }
@@ -953,7 +934,9 @@ el('next').onclick = () => {
 };
 el('add').onsubmit = async (event) => {
     event.preventDefault();
-    if (await changeReader(el('reader').value, true, el('reader-group').value)) {
+    const id = el('reader').value.trim().toLowerCase();
+    if (!readerIdPattern.test(id)) return;
+    if (await changeReader(id + readerDomain, true, el('reader-group').value)) {
         el('add').reset();
     }
 };
