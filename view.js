@@ -524,7 +524,14 @@ function renderNotices() {
         const row = document.createElement('li');
         const meta = document.createElement('div');
         meta.className = 'notice-meta';
-        meta.textContent = [notice.date, notice.source, branchLabel(noticeBranch(notice)), building && '건축 인허가', notice.official_notice_key?.split('|').at(-1)].filter(Boolean).join(' · ');
+        const branchBadge = document.createElement('span');
+        branchBadge.className = 'notice-branch';
+        branchBadge.textContent = branchLabel(noticeBranch(notice));
+        const dateAndSource = [notice.date, notice.source].filter(Boolean).join(' · ');
+        const details = [building && '건축 인허가', notice.official_notice_key?.split('|').at(-1)].filter(Boolean).join(' · ');
+        if (dateAndSource) meta.append(dateAndSource + ' · ');
+        meta.append(branchBadge);
+        if (details) meta.append(' · ' + details);
         const title = document.createElement('h3');
         title.className = 'notice-title';
         title.textContent = notice.title;
