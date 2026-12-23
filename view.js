@@ -897,7 +897,7 @@ el('admin-send').onsubmit = async (event) => {
         const expiresAt = Date.now() + result.expires_in * 1000;
         const state = await rpc('admin_password_state', {}, token);
         if (state === 'change_required') {
-            showPasswordChange({ token, expiresAt });
+            showPasswordChange({ email, token, expiresAt });
         } else if (state === 'ready') {
             await acceptAdminSession(token, expiresAt);
         } else {
@@ -918,6 +918,27 @@ el('admin-change-cancel').onclick = () => {
     el('status').textContent = '';
 };
 
+el('admin-keep-password').onclick = async () => {
+    const current = pendingAdminSession;
+    if (!current) return;
+    const buttons = el('admin-password-change').querySelectorAll('button');
+    for (const button of buttons) button.disabled = true;
+    try {
+        await rpc('confirm_admin_password', {}, current.token);
+        await acceptAdminSession(current.token, current.expiresAt);
+        closePasswordChange();
+    } catch (error) {
+        if (error.status === 401 || current.expiresAt <= Date.now()) {
+            closePasswordChange();
+            clear('로그인 시간이 만료되었습니다. 관리자 이메일과 비밀번호를 다시 입력해 주세요.', false);
+        } else {
+            el('status').textContent = '관리자 화면을 열 수 없습니다. 잠시 후 다시 시도해 주세요.';
+        }
+    } finally {
+        for (const button of buttons) button.disabled = false;
+    }
+};
+
 el('admin-password-change').onsubmit = async (event) => {
     event.preventDefault();
     const current = pendingAdminSession;
@@ -933,21 +954,32 @@ el('admin-password-change').onsubmit = async (event) => {
     }
     const buttons = el('admin-password-change').querySelectorAll('button');
     for (const button of buttons) button.disabled = true;
+    let changed = false;
     try {
+        let token = current.token;
+        let expiresAt = current.expiresAt;
         try {
-            await request('/auth/v1/user', { password }, current.token, 'PUT');
+            await request('/auth/v1/user', { password }, token, 'PUT');
+            changed = true;
         } catch (error) {
             if (error.code !== 'same_password') throw error;
-            await rpc('confirm_admin_password', {}, current.token);
+            await rpc('confirm_admin_password', {}, token);
         }
+        if (changed) {
+            const result = await request('/auth/v1/token?grant_type=password', { email: current.email, password });
+            token = result.access_token;
+            expiresAt = Date.now() + result.expires_in * 1000;
+        }
+        await acceptAdminSession(token, expiresAt);
         closePasswordChange();
-        await acceptAdminSession(current.token, current.expiresAt);
     } catch (error) {
-        if (!pendingAdminSession || error.status === 401 || current.expiresAt <= Date.now()) {
+        if (changed || error.status === 401 || current.expiresAt <= Date.now()) {
             closePasswordChange();
-            clear('관리자 로그인 화면에서 다시 로그인해 주세요.', false);
+            clear(changed
+                ? '새 비밀번호가 저장됐습니다. 새 비밀번호로 다시 로그인해 주세요.'
+                : '로그인 시간이 만료되었습니다. 관리자 이메일과 비밀번호를 다시 입력해 주세요.', false);
         } else {
-            el('status').textContent = '비밀번호를 변경할 수 없습니다. 다른 비밀번호를 입력해 주세요.';
+            el('status').textContent = '비밀번호를 저장할 수 없습니다. 잠시 후 다시 시도해 주세요.';
         }
     } finally {
         for (const button of buttons) button.disabled = false;
