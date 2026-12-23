@@ -146,6 +146,10 @@ async function request(path, data, token, method = 'POST') {
     if (!response.ok) {
         const error = new Error('Request failed');
         error.status = response.status;
+        if (path === '/auth/v1/user' && method === 'PUT') {
+            const details = await response.json().catch(() => null);
+            error.code = details?.code ?? details?.error_code;
+        }
         throw error;
     }
     return response.status === 204 ? null : response.json();
@@ -930,7 +934,12 @@ el('admin-password-change').onsubmit = async (event) => {
     const buttons = el('admin-password-change').querySelectorAll('button');
     for (const button of buttons) button.disabled = true;
     try {
-        await request('/auth/v1/user', { password }, current.token, 'PUT');
+        try {
+            await request('/auth/v1/user', { password }, current.token, 'PUT');
+        } catch (error) {
+            if (error.code !== 'same_password') throw error;
+            await rpc('confirm_admin_password', {}, current.token);
+        }
         closePasswordChange();
         await acceptAdminSession(current.token, current.expiresAt);
     } catch (error) {
@@ -1057,4 +1066,3 @@ setInterval(checkAccess, 60000);
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void checkAccess();
 });
-
