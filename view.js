@@ -919,6 +919,10 @@ el('admin-password-change').onsubmit = async (event) => {
     const current = pendingAdminSession;
     const password = el('admin-new-password').value;
     if (!current) return;
+    if (!/^[0-9]{8,}$/.test(password)) {
+        el('status').textContent = '새 비밀번호를 숫자 8자리 이상으로 입력해 주세요.';
+        return;
+    }
     if (password !== el('admin-repeat-password').value) {
         el('status').textContent = '새 비밀번호와 확인 값이 일치해야 합니다.';
         return;
@@ -1053,3 +1057,4 @@ setInterval(checkAccess, 60000);
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void checkAccess();
 });
+
