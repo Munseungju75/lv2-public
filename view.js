@@ -857,33 +857,74 @@ el('admin-send').onsubmit = async (event) => {
     }
     const email = el('email').value.trim().toLowerCase();
     try {
-        await request('/auth/v1/otp', { email, create_user: true });
+        const redirect = new URL('./', window.location.href);
+        await request('/auth/v1/otp?redirect_to=' + encodeURIComponent(redirect.href), { email, create_user: true });
         el('status').textContent = '관리자 이메일로 받은 로그인 링크를 열어 주세요.';
     } catch {
         el('status').textContent = '링크를 요청할 수 없습니다. 등록 이메일과 발송 간격을 확인하세요.';
     }
 };
 
+function showAdminForm(message) {
+    el('admin-confirm-panel').hidden = true;
+    el('admin-send').hidden = false;
+    el('master-login').setAttribute('aria-expanded', 'true');
+    el('status').textContent = message;
+}
+
+async function acceptAdminSession(token, expiresAt) {
+    session = token;
+    await load();
+    if (session === token) {
+        if (expiresAt > Date.now()) remember(token, expiresAt);
+        el('admin-confirm-panel').hidden = true;
+        el('status').textContent = '';
+    }
+}
+
 async function loginFromEmail() {
-    const params = new URLSearchParams(window.location.hash.slice(1));
-    const callback = params.has('access_token') || params.has('error');
-    if (callback) history.replaceState(null, '', window.location.pathname + window.location.search);
-    const token = callback ? params.get('access_token') : rememberedSession();
-    if (!callback && !token) return;
-    if (!token || params.has('error')) {
-        clear('로그인 링크를 사용할 수 없습니다. 새 링크를 요청하세요.');
+    const url = new URL(window.location.href);
+    const params = new URLSearchParams(url.hash.slice(1));
+    const queryError = url.searchParams.get('error_code') || url.searchParams.get('error');
+    const callbackError = params.get('error_code') || params.get('error') || queryError;
+    const confirmation = params.get('lv2_confirm');
+    const token = params.get('access_token');
+    const callback = Boolean(token || callbackError || confirmation);
+    if (callback) {
+        for (const key of ['error', 'error_code', 'error_description']) url.searchParams.delete(key);
+        history.replaceState(null, '', url.pathname + url.search);
+    }
+    if (confirmation) {
+        el('admin-confirm-panel').hidden = false;
+        const button = el('admin-confirm');
+        button.onclick = async () => {
+            button.disabled = true;
+            try {
+                const result = await request('/auth/v1/verify', { token_hash: confirmation, type: 'email' });
+                if (!result?.access_token) throw new Error('Missing session');
+                await acceptAdminSession(result.access_token, Date.now() + result.expires_in * 1000);
+            } catch {
+                clear('', false);
+                showAdminForm('관리자 링크를 확인할 수 없습니다. 아래 관리자 이메일 칸에서 새 링크를 요청하세요.');
+            } finally {
+                button.disabled = false;
+            }
+        };
         return;
     }
-    try {
-        session = token;
-        await load();
-        if (session === token) {
-            const expiresAt = Number(params.get('expires_at')) * 1000;
-            if (callback && expiresAt > Date.now()) remember(token, expiresAt);
-            el('status').textContent = '';
+    const saved = rememberedSession();
+    if (token || saved) {
+        try {
+            await acceptAdminSession(token || saved, Number(params.get('expires_at')) * 1000);
+            return;
+        } catch {
+            clear('', !callbackError);
         }
-    } catch {
-        clear('로그인할 수 없습니다. 승인된 이메일로 새 링크를 요청하세요.');
+    }
+    if (callback) {
+        showAdminForm(callbackError === 'otp_expired'
+            ? '관리자 링크가 만료되었거나 이미 사용되었습니다. 아래 관리자 이메일 칸에서 새 링크를 요청하세요.'
+            : '관리자로 로그인할 수 없습니다. 아래 관리자 이메일 칸에서 새 링크를 요청하세요.');
     }
 }
 

@@ -64,6 +64,10 @@ dialog::backdrop { background: #2b170d80; }
     <button id="direct-reader" hidden>공고 조회</button>
     <button id="master-login" type="button" aria-expanded="false" aria-controls="admin-send">관리자 로그인</button>
   </form>
+  <div id="admin-confirm-panel" hidden>
+    <p>받은 이메일 링크로 관리자 로그인을 완료해 주세요.</p>
+    <button id="admin-confirm" type="button">관리자 로그인 확인</button>
+  </div>
   <form id="admin-send" hidden>
     <label>관리자 이메일 <input id="email" type="email" autocomplete="email" required></label>
     <button type="submit">로그인 링크 받기</button>
@@ -117,7 +121,7 @@ dialog::backdrop { background: #2b170d80; }
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-review-disabled"></script>
+<script type="module" src="./view.js?v=20261218-admin-link-confirm"></script>
 <dialog id="location-dialog" aria-labelledby="location-title">
   <h2 id="location-title">사업 위치 찾기</h2>
   <p id="location-notice"></p>
