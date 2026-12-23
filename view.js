@@ -13,13 +13,17 @@ let snapshotVersion;
 let pageIndex = 0;
 let selectedBranch = '';
 const branches = ['남부지사', '중부지사', '동부지사', '기장지사', '울산지사'];
+
+function branchLabel(value) {
+    return branches.includes(value) ? value.slice(0, -2) : value;
+}
 const accessGroups = ['본부', ...branches];
 let activeGroup;
 let memberGroupsAvailable = false;
 
 function groupOptions(selected = '') {
     return [new Option('소속 지정', '', false, selected === ''),
-        ...accessGroups.map((group) => new Option(group, group, false, group === selected))];
+        ...accessGroups.map((group) => new Option(branchLabel(group), group, false, group === selected))];
 }
 
 el('reader-group').replaceChildren(...groupOptions());
@@ -348,7 +352,7 @@ function updateFilters() {
     tabs.replaceChildren(...visibleBranches.map((branch) => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = branch || '전체';
+        button.textContent = branchLabel(branch) || '전체';
         button.setAttribute('aria-pressed', String(branch === selectedBranch));
         button.onclick = () => {
             selectedBranch = branch;
@@ -520,7 +524,7 @@ function renderNotices() {
         const row = document.createElement('li');
         const meta = document.createElement('div');
         meta.className = 'notice-meta';
-        meta.textContent = [notice.date, notice.source, noticeBranch(notice), building && '건축 인허가', notice.official_notice_key?.split('|').at(-1)].filter(Boolean).join(' · ');
+        meta.textContent = [notice.date, notice.source, branchLabel(noticeBranch(notice)), building && '건축 인허가', notice.official_notice_key?.split('|').at(-1)].filter(Boolean).join(' · ');
         const title = document.createElement('h3');
         title.className = 'notice-title';
         title.textContent = notice.title;
@@ -567,11 +571,11 @@ function renderNotices() {
         }
         if (reviewEnabled && session && activeRole && notice.id && noticeBranch(notice) === '기타') {
             const select = document.createElement('select');
-            select.setAttribute('aria-label', `관할 지사 지정, ${notice.title}`);
-            select.replaceChildren(new Option('관할 지사 선택', ''), ...branches.map((branch) => new Option(branch)));
+            select.setAttribute('aria-label', `관할 지정, ${notice.title}`);
+            select.replaceChildren(new Option('관할 선택', ''), ...branches.map((branch) => new Option(branchLabel(branch), branch)));
             const save = document.createElement('button');
             save.type = 'button';
-            save.textContent = '지사 지정';
+            save.textContent = '관할 지정';
             save.disabled = true;
             select.onchange = () => { save.disabled = !select.value; };
             const status = document.createElement('span');
@@ -591,14 +595,14 @@ function renderNotices() {
                         return;
                     }
                     status.textContent = error.status === 404
-                        ? '지사 지정 기능의 운영 설정을 확인해 주세요.'
-                        : '지사 지정을 저장하지 못했습니다. 다시 시도해 주세요.';
+                        ? '관할 지정 기능의 운영 설정을 확인해 주세요.'
+                        : '관할 지정을 저장하지 못했습니다. 다시 시도해 주세요.';
                     select.disabled = false;
                     save.disabled = false;
                     return;
                 }
                 if (session !== token) return;
-                el('status').textContent = `${notice.title}의 관할을 ${branch}(으)로 지정했습니다.`;
+                el('status').textContent = `${notice.title}의 관할을 ${branchLabel(branch)}(으)로 지정했습니다.`;
                 await load().catch(() => {
                     status.textContent = '저장했습니다. 목록을 새로고침해 주세요.';
                 });
