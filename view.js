@@ -132,9 +132,9 @@ function browserReviewKey(email) {
     return key;
 }
 
-async function request(path, data, token) {
+async function request(path, data, token, method = 'POST') {
     const response = await fetch(projectUrl + path, {
-        method: 'POST',
+        method,
         cache: 'no-store',
         headers: {
             apikey: publishableKey,
@@ -821,6 +821,10 @@ const readerDomain = '@lx.or.kr';
 const readerIdPattern = /^[a-z0-9._+-]+$/;
 
 el('master-login').onclick = () => {
+    if (pendingAdminSession) {
+        el('admin-new-password').focus();
+        return;
+    }
     const form = el('admin-send');
     form.hidden = !form.hidden;
     el('master-login').setAttribute('aria-expanded', String(!form.hidden));
@@ -849,86 +853,111 @@ el('send').onsubmit = async (event) => {
     }
 };
 
-el('admin-send').onsubmit = async (event) => {
-    event.preventDefault();
-    if (!projectUrl || !publishableKey.startsWith('sb_publishable_')) {
-        el('status').textContent = '접속 환경 설정이 필요합니다.';
-        return;
-    }
-    const email = el('email').value.trim().toLowerCase();
-    try {
-        const redirect = new URL('./', window.location.href);
-        await request('/auth/v1/otp?redirect_to=' + encodeURIComponent(redirect.href), { email, create_user: true });
-        el('status').textContent = '관리자 이메일로 받은 로그인 링크를 열어 주세요.';
-    } catch {
-        el('status').textContent = '링크를 요청할 수 없습니다. 등록 이메일과 발송 간격을 확인하세요.';
-    }
-};
+let pendingAdminSession;
 
-function showAdminForm(message) {
-    el('admin-confirm-panel').hidden = true;
+function showPasswordChange(result) {
+    pendingAdminSession = result;
+    el('admin-send').hidden = true;
+    el('master-login').setAttribute('aria-expanded', 'false');
+    el('admin-password-change').hidden = false;
+    el('admin-new-password').focus();
+    el('status').textContent = '';
+}
+
+function closePasswordChange() {
+    pendingAdminSession = undefined;
+    el('admin-password-change').reset();
+    el('admin-password-change').hidden = true;
     el('admin-send').hidden = false;
     el('master-login').setAttribute('aria-expanded', 'true');
-    el('status').textContent = message;
 }
 
 async function acceptAdminSession(token, expiresAt) {
     session = token;
     await load();
-    if (session === token) {
-        if (expiresAt > Date.now()) remember(token, expiresAt);
-        el('admin-confirm-panel').hidden = true;
-        el('status').textContent = '';
-    }
+    if (session !== token) return;
+    if (expiresAt > Date.now()) remember(token, expiresAt);
+    el('status').textContent = '';
 }
 
-async function loginFromEmail() {
-    const url = new URL(window.location.href);
-    const params = new URLSearchParams(url.hash.slice(1));
-    const queryError = url.searchParams.get('error_code') || url.searchParams.get('error');
-    const callbackError = params.get('error_code') || params.get('error') || queryError;
-    const confirmation = params.get('lv2_confirm');
-    const token = params.get('access_token');
-    const callback = Boolean(token || callbackError || confirmation);
-    if (callback) {
-        for (const key of ['error', 'error_code', 'error_description']) url.searchParams.delete(key);
-        history.replaceState(null, '', url.pathname + url.search);
+el('admin-send').onsubmit = async (event) => {
+    event.preventDefault();
+    const submit = el('admin-send').querySelector('button[type="submit"]');
+    if (submit.disabled) return;
+    const email = el('email').value.trim().toLowerCase();
+    const password = el('admin-password').value;
+    submit.disabled = true;
+    try {
+        const result = await request('/auth/v1/token?grant_type=password', { email, password });
+        const token = result.access_token;
+        const expiresAt = Date.now() + result.expires_in * 1000;
+        const state = await rpc('admin_password_state', {}, token);
+        if (state === 'change_required') {
+            showPasswordChange({ token, expiresAt });
+        } else if (state === 'ready') {
+            await acceptAdminSession(token, expiresAt);
+        } else {
+            throw new Error('Administrator access required');
+        }
+    } catch (error) {
+        clear(error.status >= 500 || error.status === undefined && error instanceof TypeError
+            ? '관리자 로그인에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.'
+            : '관리자 이메일, 비밀번호, 등록 상태를 확인해 주세요.', false);
+    } finally {
+        el('admin-password').value = '';
+        submit.disabled = false;
     }
-    if (confirmation) {
-        el('admin-confirm-panel').hidden = false;
-        const button = el('admin-confirm');
-        button.onclick = async () => {
-            button.disabled = true;
-            try {
-                const result = await request('/auth/v1/verify', { token_hash: confirmation, type: 'email' });
-                if (!result?.access_token) throw new Error('Missing session');
-                await acceptAdminSession(result.access_token, Date.now() + result.expires_in * 1000);
-            } catch {
-                clear('', false);
-                showAdminForm('관리자 링크를 확인할 수 없습니다. 아래 관리자 이메일 칸에서 새 링크를 요청하세요.');
-            } finally {
-                button.disabled = false;
-            }
-        };
+};
+
+el('admin-change-cancel').onclick = () => {
+    closePasswordChange();
+    el('status').textContent = '';
+};
+
+el('admin-password-change').onsubmit = async (event) => {
+    event.preventDefault();
+    const current = pendingAdminSession;
+    const password = el('admin-new-password').value;
+    if (!current) return;
+    if (password !== el('admin-repeat-password').value) {
+        el('status').textContent = '새 비밀번호와 확인 값이 일치해야 합니다.';
         return;
     }
-    const saved = rememberedSession();
-    if (token || saved) {
-        try {
-            await acceptAdminSession(token || saved, Number(params.get('expires_at')) * 1000);
-            return;
-        } catch {
-            clear('', !callbackError);
+    const buttons = el('admin-password-change').querySelectorAll('button');
+    for (const button of buttons) button.disabled = true;
+    try {
+        await request('/auth/v1/user', { password }, current.token, 'PUT');
+        closePasswordChange();
+        await acceptAdminSession(current.token, current.expiresAt);
+    } catch (error) {
+        if (!pendingAdminSession || error.status === 401 || current.expiresAt <= Date.now()) {
+            closePasswordChange();
+            clear('관리자 로그인 화면에서 다시 로그인해 주세요.', false);
+        } else {
+            el('status').textContent = '비밀번호를 변경할 수 없습니다. 다른 비밀번호를 입력해 주세요.';
         }
+    } finally {
+        for (const button of buttons) button.disabled = false;
     }
-    if (callback) {
-        showAdminForm(callbackError === 'otp_expired'
-            ? '관리자 링크가 만료되었거나 이미 사용되었습니다. 아래 관리자 이메일 칸에서 새 링크를 요청하세요.'
-            : '관리자로 로그인할 수 없습니다. 아래 관리자 이메일 칸에서 새 링크를 요청하세요.');
+};
+
+async function restoreAdminSession() {
+    const url = new URL(location.href);
+    const hash = new URLSearchParams(url.hash.slice(1));
+    if (['access_token', 'lv2_confirm', 'error', 'error_code'].some((key) => hash.has(key) || url.searchParams.has(key))) {
+        for (const key of ['error', 'error_code', 'error_description', 'access_token', 'lv2_confirm']) url.searchParams.delete(key);
+        history.replaceState(null, '', url.pathname + url.search);
+    }
+    const token = rememberedSession();
+    if (!token) return;
+    try {
+        await acceptAdminSession(token, 0);
+    } catch {
+        if (session === token) clear('');
     }
 }
 
-void loginFromEmail();
+void restoreAdminSession();
 
 function resetResults() {
     pageIndex = 0;
