@@ -37,6 +37,7 @@ a { color: #752920; text-underline-offset: .2em; }
 #notices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .7rem; padding: 0; list-style: none; }
 #notices li { min-width: 0; padding: .85rem 1rem; background: #fff; border: 1px solid #ecdcd2; border-radius: .8rem; overflow-wrap: anywhere; }
 .notice-meta { font-size: .85rem; }
+.notice-branch { display: inline-block; padding: .08em .48em; border-radius: .3rem; background: #ffe2c4; color: #71370f; font-weight: 700; white-space: nowrap; }
 .notice-title { margin: .25rem 0 .5rem; font-size: 1.05rem; }
 .notice-actions { column-gap: .8rem; font-size: .9rem; }
 .map-action { display: inline-block; padding: .3rem .55rem; border: 1px solid #d7bbb0; border-radius: .5rem; text-decoration: none; }
@@ -126,7 +127,7 @@ dialog::backdrop { background: #2b170d80; }
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-branch-labels"></script>
+<script type="module" src="./view.js?v=20261218-branch-badge"></script>
 <dialog id="location-dialog" aria-labelledby="location-title">
   <h2 id="location-title">사업 위치 찾기</h2>
   <p id="location-notice"></p>
