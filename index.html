@@ -70,9 +70,9 @@ dialog::backdrop { background: #2b170d80; }
     <button type="submit">로그인</button>
   </form>
   <form id="admin-password-change" hidden>
-    <p>처음 로그인하셨습니다. 앞으로 사용할 비밀번호를 설정해 주세요.</p>
-    <label>새 비밀번호 <input id="admin-new-password" type="password" autocomplete="new-password" minlength="12" required></label>
-    <label>새 비밀번호 확인 <input id="admin-repeat-password" type="password" autocomplete="new-password" minlength="12" required></label>
+    <p>처음 로그인하셨습니다. 앞으로 사용할 비밀번호를 숫자 8자리 이상으로 설정해 주세요.</p>
+    <label>새 비밀번호 <input id="admin-new-password" type="password" autocomplete="new-password" minlength="8" inputmode="numeric" pattern="[0-9]{8,}" title="숫자 8자리 이상" required></label>
+    <label>새 비밀번호 확인 <input id="admin-repeat-password" type="password" autocomplete="new-password" minlength="8" inputmode="numeric" pattern="[0-9]{8,}" title="숫자 8자리 이상" required></label>
     <button type="submit">비밀번호 변경</button>
     <button id="admin-change-cancel" type="button">취소</button>
   </form>
@@ -125,7 +125,7 @@ dialog::backdrop { background: #2b170d80; }
     <ul id="members"></ul>
     <form method="dialog"><button>닫기</button></form>
   </dialog>
-<script type="module" src="./view.js?v=20261218-admin-password"></script>
+<script type="module" src="./view.js?v=20261218-admin-password-digits"></script>
 <dialog id="location-dialog" aria-labelledby="location-title">
   <h2 id="location-title">사업 위치 찾기</h2>
   <p id="location-notice"></p>
@@ -160,3 +160,4 @@ dialog::backdrop { background: #2b170d80; }
   </form>
 </dialog>
 </html>
+
